@@ -11,16 +11,16 @@ Used on the report title page, slides and README. Leave a field as `[TODO]` if u
 | Instructor | Dr. Muhammad Ashraf |
 | Team member 1 (name, roll no.) | Hasan Anser, 422023 |
 | Team member 2 (name, roll no.) | Muhammad Abdullah Masood, 404593 |
-| Semester / year | [TODO] |
+| Semester / year | Fall 2026 |
 | Presentation date | [TODO] |
 | Presentation length (minutes) | 10 (hard limit) |
-| Report length limit / format rules | [TODO] |
-| University report template provided? (yes + file path / no) | [TODO] |
-| Demo video length limit | [TODO] |
+| Report length limit / format rules | None given; use the REPORTS.md defaults (A4, 11 pt Calibri, 1.5 spacing, 25–40 pages) |
+| University report template provided? (yes + file path / no) | No |
+| Demo video length limit | 10 minutes maximum |
 | Demo video URL (after you upload it) | [TODO] |
 | GitHub repo URL | https://github.com/MirHsnG/amanah |
-| Repo access at submission (public / invite instructor) | [TODO] |
-| Brochure: printed or digital only? | [TODO] |
+| Repo access at submission (public / invite instructor) | Public |
+| Brochure: printed or digital only? | Digital only |
 
 ## University banner
 
