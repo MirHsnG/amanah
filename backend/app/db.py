@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from starlette.requests import Request
 
-from app.config import get_settings
+from app.config import BACKEND_DIR, Settings
 
 
 class Base(DeclarativeBase):
     pass
-
-
-_engine: Engine | None = None
-_SessionLocal: sessionmaker[Session] | None = None
 
 
 def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
@@ -27,39 +25,51 @@ def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur.close()
 
 
-def make_engine(url: str) -> Engine:
-    engine = create_engine(url, connect_args={"check_same_thread": False})
+def make_engine(db_path: Path) -> Engine:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(
+        f"sqlite:///{db_path.as_posix()}", connect_args={"check_same_thread": False}
+    )
     event.listen(engine, "connect", _sqlite_pragmas)
     return engine
 
 
-def get_engine() -> Engine:
-    global _engine, _SessionLocal
-    if _engine is None:
-        settings = get_settings()
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
-        _engine = make_engine(f"sqlite:///{settings.db_path.as_posix()}")
-        _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
-    return _engine
+def migrate(engine: Engine) -> None:
+    """Bring the schema to the latest Alembic revision (idempotent)."""
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
 
 
-def set_engine(engine: Engine) -> None:
-    """Used by tests to point the app at a temporary database."""
-    global _engine, _SessionLocal
-    _engine = engine
-    _SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+_cli_engine: Engine | None = None
 
 
-def session_factory() -> sessionmaker[Session]:
-    get_engine()
-    if _SessionLocal is None:  # pragma: no cover - get_engine always sets it
-        raise RuntimeError("database not initialised")
-    return _SessionLocal
+def get_engine(settings: Settings | None = None) -> Engine:
+    """Engine for CLI commands and Alembic (the web app keeps its own on app.state)."""
+    global _cli_engine
+    if _cli_engine is None:
+        from app.config import get_settings
+
+        _cli_engine = make_engine((settings or get_settings()).db_path)
+    return _cli_engine
 
 
-def get_db() -> Iterator[Session]:
-    db = session_factory()()
+def cli_session(settings: Settings | None = None) -> Session:
+    return sessionmaker(bind=get_engine(settings), expire_on_commit=False)()
+
+
+def get_db(request: Request) -> Iterator[Session]:
+    from app.services.audit import release_if_held
+
+    factory: sessionmaker[Session] = request.app.state.sessionmaker
+    db = factory()
     try:
         yield db
     finally:
         db.close()
+        release_if_held(db)

@@ -29,7 +29,7 @@ def test_hsts_when_https(tmp_path: Path) -> None:
 
     from app.main import create_app
 
-    with TestClient(create_app(make_settings(tmp_path, https=True))) as c:
+    with TestClient(create_app(make_settings(tmp_path, https=True), run_jobs=False)) as c:
         assert "max-age" in c.get("/api/health").headers["strict-transport-security"]
 
 
