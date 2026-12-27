@@ -1,6 +1,6 @@
 # Amanah: presentation run sheet and demo script
 
-CS-484 Information Security · 10-minute limit · Hasan Anser, Muhammad Abdullah Masood
+CS-484 Information Security · 10-minute limit · Hasan Anser presents slides 1–10, Muhammad Abdullah Masood slides 11–18. Full slide-by-slide notes: Amanah-Speaking-Notes.pdf
 
 The demo is shown as **video** (no live demo). Slide 11 plays the embedded 60–75 second clip "encrypt, share, tamper, detect"; the full demo video (about 4–5 minutes) is linked from the last slide, the README and the brochure. Speaker notes on every slide give the talking points and the target time.
 
@@ -19,21 +19,21 @@ The demo is shown as **video** (no live demo). Slide 11 plays the embedded 60–
 | 0:00 | 1 Title | Hasan | Names, project, one sentence: "a file sharing system where even the server cannot read your files." |
 | 0:15 | 2 Why it matters | Hasan | Read only the three lessons; point at the attacker grid. |
 | 0:50 | 3 Problem + comparison | Hasan | Providers hold the keys; few products sign files; 2FA is optional everywhere else. Do not read the table. |
-| 1:15 | 4 Architecture | Abdullah | Browser encrypts, server checks and stores; nothing readable crosses the arrow. |
-| 1:45 | 5 User journey | Abdullah | Free, signed-in and admin areas in one sentence each. |
-| 2:10 | 6 Key hierarchy | Abdullah | Password → PBKDF2 + HKDF → auth key (Argon2id on server) and KEK (stays in browser) → private keys → file keys. |
-| 2:35 | 7 Algorithm roles | Abdullah | Point down the table: one job per algorithm. |
+| 1:15 | 4 Architecture | Hasan | Browser encrypts, server checks and stores; nothing readable crosses the arrow. |
+| 1:45 | 5 User journey | Hasan | Free, signed-in and admin areas in one sentence each. |
+| 2:10 | 6 Key hierarchy | Hasan | Password → PBKDF2 + HKDF → auth key (Argon2id on server) and KEK (stays in browser) → private keys → file keys. |
+| 2:35 | 7 Algorithm roles | Hasan | Point down the table: one job per algorithm. |
 | 3:00 | 8 Signing in | Hasan | Salt, slow PBKDF2, HKDF split, Argon2id; say the honest limit (D-23) clearly. |
 | 3:35 | 9 Sharing = locking a key | Hasan | Wrap with the recipient's public key after the fingerprint check; file-type box in one sentence. |
 | 4:05 | 10 Four ways to share | Hasan | Follow Transcript.pdf through the four options. |
 | 4:55 | 11 Demo video | Abdullah | Start the clip; narrate over it with the lines below. |
 | 5:55 | 12 Key screens | Abdullah | Fifteen seconds, then move on. |
-| 6:10 | 13 Risk assessment | Hasan | Top four STRIDE threats; worked example R-01 (20 → 4). |
-| 6:45 | 14 GDPR | Hasan | Rights → features; crypto-shredding supports erasure. |
+| 6:10 | 13 Risk assessment | Abdullah | Top four STRIDE threats; worked example R-01 (20 → 4). |
+| 6:45 | 14 GDPR | Abdullah | Rights → features; crypto-shredding supports erasure. |
 | 7:05 | 15 How we tested | Abdullah | Four numbers; coverage is not security. |
 | 7:35 | 16 Attacks: expected vs actual | Abdullah | Explain tampering and brute force in one line each. |
-| 8:30 | 17 Limitations | Hasan | Top four; mention future OPAQUE/SRP. |
-| 8:55 | 18 Conclusion | Hasan | Closing sentence, QR code, questions. Target end: 9:10 (≤ 9:30). |
+| 8:30 | 17 Limitations | Abdullah | Top four; mention future OPAQUE/SRP. |
+| 8:55 | 18 Conclusion | Abdullah | Closing sentence, QR code, questions. Target end: 9:10 (≤ 9:30). |
 
 ## What to say over the demo clip (slide 11, about 60 seconds)
 

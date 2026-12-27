@@ -89,6 +89,18 @@ def metrics() -> dict[str, str]:
     }
 
 
+def speaking_notes() -> dict[int, str]:
+    """Slide number -> notes text (speaker, timing, the bold script) from speaking-notes.md."""
+    text = (ROOT / "docs" / "reports" / "speaking-notes.md").read_text(encoding="utf-8")
+    out: dict[int, str] = {}
+    for m in re.finditer(r"^## Slide (\d+) · (.+?)\n(.*?)(?=^## Slide |\Z)", text, re.S | re.M):
+        num, head, body = int(m.group(1)), m.group(2).strip(), m.group(3)
+        say = re.search(r"\*\*Say[^*]*\*\*\s*(.*?)\*\*Explanation", body, re.S)
+        lines = [ln.strip().strip("*").strip() for ln in (say.group(1) if say else "").splitlines() if ln.strip()]
+        out[num] = head + "\n\n" + "\n\n".join(lines) + "\n\n(Full explanation and terms: Amanah-Speaking-Notes.pdf)"
+    return out
+
+
 def comparison() -> dict:  # type: ignore[type-arg]
     p = ROOT / "docs" / "reports" / "comparison.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -116,6 +128,7 @@ class Deck:
         self.n = 0
         self.total_seconds = 0
         self.main = True
+        self.notes = speaking_notes()
 
     def slide(self, seconds: int, notes: list[str], *, white: bool = False):  # type: ignore[no-untyped-def]
         s = self.prs.slides.add_slide(self.prs.slide_layouts[6])
@@ -124,11 +137,11 @@ class Deck:
             s.shapes.add_picture(str(self.bg), 0, 0, W, H)
         if self.main:
             self.total_seconds += seconds
-            head = f"[{seconds} s · ends at {self.total_seconds // 60}:{self.total_seconds % 60:02d}]"
+            text = self.notes.get(self.n) or "\n".join(notes)
         else:
-            head = "[Appendix: for questions only]"
-        s.notes_slide.notes_text_frame.text = head + "\n" + "\n".join(f"• {x}" for x in notes)
-        num = self.text(s, W - Inches(1.2), H - Inches(0.55), Inches(0.9), Inches(0.4), str(self.n), 14, color=MUTED, align=PP_ALIGN.RIGHT)
+            text = "Appendix: for questions only.\n" + "\n".join(notes)
+        s.notes_slide.notes_text_frame.text = text
+        num = self.text(s, W - Inches(0.9), H - Inches(0.42), Inches(0.7), Inches(0.35), str(self.n), 12, color=MUTED, align=PP_ALIGN.RIGHT)
         num.name = "slide-number"
         return s
 
@@ -154,9 +167,10 @@ class Deck:
         return box
 
     def title(self, s, text: str, kicker: str | None = None) -> None:  # type: ignore[no-untyped-def]
+        # Compact title band so content can use most of the projected area.
+        self.text(s, Inches(0.4), Inches(0.22), Inches(10.4), Inches(0.8), text, 36, True, INK)
         if kicker:
-            self.pill(s, Inches(0.7), Inches(0.42), kicker)
-        self.text(s, Inches(0.7), Inches(0.78), Inches(11.9), Inches(1.0), text, 38, True, INK)
+            self.text(s, Inches(9.9), Inches(0.12), Inches(3.1), Inches(0.35), kicker, 14, True, PRIMARY, PP_ALIGN.RIGHT)
 
     def pill(self, s, x, y, text: str):  # type: ignore[no-untyped-def]
         shp = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, x, y, Inches(0.3 + 0.115 * len(text)), Inches(0.36))
@@ -172,15 +186,16 @@ class Deck:
         r.font.color.rgb = PRIMARY
         r.font.name = FONT
 
-    def card(self, s, x, y, w, h, heading: str, body, accent=PRIMARY, size: int = 20):  # type: ignore[no-untyped-def]
+    def card(self, s, x, y, w, h, heading: str, body, accent=PRIMARY, size: int = 20, head_size: int = 26):  # type: ignore[no-untyped-def]
         shp = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, h)
         shp.adjustments[0] = 0.06
         shp.fill.solid()
         shp.fill.fore_color.rgb = WHITE
         shp.line.color.rgb = RGBColor(0xE5, 0xE7, 0xEB)
         shp.shadow.inherit = False
-        self.text(s, x + Inches(0.25), y + Inches(0.15), w - Inches(0.5), Inches(0.6), heading, 24, True, accent)
-        self.text(s, x + Inches(0.25), y + Inches(0.8), w - Inches(0.5), h - Inches(0.9), body, size, False, BODY)
+        self.text(s, x + Inches(0.22), y + Inches(0.12), w - Inches(0.44), Inches(0.7), heading, head_size, True, accent)
+        hh = Inches(0.25 + head_size / 72 * 1.25)
+        self.text(s, x + Inches(0.22), y + hh, w - Inches(0.44), h - hh - Inches(0.1), body, size, False, BODY)
 
     def picture(self, s, path: Path | None, x, y, max_w, max_h, border: bool = False) -> None:  # type: ignore[no-untyped-def]
         if path is None or not path.exists():
@@ -220,10 +235,10 @@ class Deck:
                 else:
                     cell.fill.fore_color.rgb = WHITE if i % 2 else RGBColor(0xEE, 0xF4, 0xFF)
                     r.font.color.rgb = INK
-                    if val in ("Pass", "Blocked", "Detected", "Yes"):
+                    if val in ("Pass", "Blocked", "Detected"):
                         r.font.color.rgb = GREEN
                         r.font.bold = True
-                    elif val in ("Fail", "No"):
+                    elif val == "Fail":
                         r.font.color.rgb = RED
         return tbl
 
@@ -235,39 +250,30 @@ def build() -> Path:
     d = Deck()
     m = metrics()
     comp = comparison()
+    X, Y, CW, CH = Inches(0.4), Inches(1.12), Inches(12.53), Inches(6.0)  # content box
 
-    # 1 Title ------------------------------------------------------------
-    s = d.slide(15, ["Good morning. We are Hasan Anser and Muhammad Abdullah Masood.",
-                     "Our project is Amanah, which means a trust held in safe keeping.",
-                     "It is a file sharing system where even the server cannot read your files."], white=True)  # fmt: skip
+    # 1 Title
+    s = d.slide(15, [], white=True)
     if BANNER.exists():
-        d.picture(s, BANNER, Inches(1.2), Inches(0.35), Inches(10.9), Inches(1.5))
+        d.picture(s, BANNER, Inches(0.5), Inches(0.25), Inches(12.3), Inches(1.75))
     logo = FIG / "logo.png"
     if logo.exists():
-        s.shapes.add_picture(str(logo), Inches(1.2), Inches(2.35), Inches(1.15), Inches(1.15))
-    d.text(s, Inches(2.6), Inches(2.2), Inches(9.5), Inches(1.0), "Amanah", 60, True, INK)
-    d.text(s, Inches(2.6), Inches(3.15), Inches(9.8), Inches(0.6), "Zero-Knowledge Secure File Sharing · Your files, held in trust", 26, False, PRIMARY)
-    d.text(s, Inches(1.2), Inches(4.3), Inches(11), Inches(2.6), [
+        s.shapes.add_picture(str(logo), Inches(0.75), Inches(2.3), Inches(1.6), Inches(1.6))
+    d.text(s, Inches(2.6), Inches(2.1), Inches(10), Inches(1.3), "Amanah", 80, True, INK)
+    d.text(s, Inches(2.65), Inches(3.45), Inches(10.3), Inches(0.7), "Zero-Knowledge Secure File Sharing · Your files, held in trust", 30, False, PRIMARY)
+    d.text(s, Inches(0.75), Inches(4.45), Inches(12), Inches(2.9), [
         "CS-484 Information Security · 2K23-BESE-14, section AB",
         "Submitted to: Dr. Muhammad Ashraf",
         "Submitted by: Hasan Anser (422023), Muhammad Abdullah Masood (404593)",
         "Fall 2026",
-    ], 22, color=BODY)  # fmt: skip
+    ], 26, color=BODY)  # fmt: skip
 
-    # 2 Why it matters + who attacks -------------------------------------
-    s = d.slide(35, ["Three real incidents, one lesson each (read the lesson only).",
-                     "Dropbox 2012: about 68 million emails and password hashes leaked; credential security matters.",
-                     "MEGA 2022: researchers at ETH Zurich broke a deployed end-to-end design; the crypto must be implemented correctly.",
-                     "Firefox Send 2020: abused for malware and phishing, taken offline; encrypted sharing carries abuse risk.",
-                     "Right: who can attack and what they want; this grid drives our threat model."])  # fmt: skip
+    # 2 Why it matters
+    s = d.slide(35, [])
     d.title(s, "Why it matters", "1 · Introduction")
-    cases = comp.get("cases") or [
-        ["Dropbox, 2012", "Credential security matters"],
-        ["MEGA, 2022 (ETH Zurich)", "E2EE must be implemented correctly"],
-        ["Firefox Send, 2020", "Encrypted sharing still carries abuse risk"],
-    ]
+    cases = comp.get("cases") or []
     for i, (head, lesson) in enumerate(cases):
-        d.card(s, Inches(0.7), Inches(1.9 + i * 1.65), Inches(5.4), Inches(1.5), head, [lesson], size=20)
+        d.card(s, X, Y + Inches(i * 2.02), Inches(5.85), Inches(1.9), head, [lesson], size=24, head_size=26)
     grid = [["Attacker", "Files", "Keys", "Login", "Session", "Logs"],
             ["Internet outsider", "●", "", "●", "●", ""],
             ["Database thief", "●", "●", "●", "", "●"],
@@ -275,50 +281,35 @@ def build() -> Path:
             ["Network attacker", "●", "", "●", "●", ""],
             ["Malicious recipient", "●", "●", "", "", ""],
             ["Compromised server", "●", "●", "●", "●", "●"]]  # fmt: skip
-    d.table(s, grid, Inches(6.3), Inches(1.9), Inches(6.4), [2.3, 0.8, 0.8, 0.85, 1.0, 0.65], size=18, row_h=0.6)
-    d.text(s, Inches(6.3), Inches(6.25), Inches(6.4), Inches(0.5), "Sources: R1 report chapter 2 [refs 1–3]", 14, color=MUTED)
+    d.table(s, grid, Inches(6.45), Y, Inches(6.48), [2.3, 0.72, 0.72, 0.85, 1.1, 0.79], size=20, row_h=0.85)
 
-    # 3 Problem + comparison ---------------------------------------------
-    s = d.slide(25, ["Problem: most cloud storage can read your files, because the provider holds the keys.",
-                     "Some products offer end-to-end encryption, often only on some plans; few verify who sent a file.",
-                     "Amanah combines E2EE by default, signed uploads, mandatory 2FA and a tamper-evident log.",
-                     "Every cell is from the vendor's current documentation; the privacy table is in the appendix."])  # fmt: skip
-    d.title(s, "The problem: providers can read stored files", "1 · Introduction")
-    table1 = comp.get("security_table")
-    if table1:
-        cols = [2.2] + [(11.9 - 2.2) / (len(table1[0]) - 1)] * (len(table1[0]) - 1)
-        d.table(s, table1, Inches(0.7), Inches(1.95), Inches(11.9), cols, size=18, row_h=0.62)
-    else:
-        d.card(s, Inches(0.7), Inches(2.0), Inches(11.9), Inches(1.2), "Comparison table", ["(research pending)"])
-    d.text(s, Inches(0.7), Inches(6.55), Inches(11.5), Inches(0.5), comp.get("table_note", "Vendor documentation, accessed December 2026"), 14, color=MUTED)
+    # 3 Problem + comparison
+    s = d.slide(25, [])
+    d.title(s, "The problem: providers hold the keys", "1 · Introduction")
+    t1 = comp.get("security_table")
+    if t1:
+        n = len(t1[0]) - 1
+        d.table(s, t1, X, Y, CW, [2.33] + [(12.53 - 2.33) / n] * n, size=20, row_h=0.82)
+    d.text(s, X, Inches(6.95), CW, Inches(0.4), comp.get("table_note", ""), 13, color=MUTED)
 
-    # 4 Architecture -----------------------------------------------------
-    s = d.slide(30, ["Three parts: the browser does all file cryptography with the Web Crypto API.",
-                     "The FastAPI server checks logins, permissions and rate limits and writes the audit chain.",
-                     "Storage holds only ciphertext under random names, plus wrapped keys in SQLite.",
-                     "The arrow is the key point: no plaintext and no decryption key ever crosses it."])  # fmt: skip
-    d.title(s, "Architecture: the browser encrypts, the server stores", "2 · Architecture")
-    d.picture(s, diagram("Architecture"), Inches(0.5), Inches(1.8), Inches(12.3), Inches(5.0))
+    # 4 Architecture
+    s = d.slide(30, [])
+    d.title(s, "Architecture", "2 · Architecture")
+    d.picture(s, diagram("Architecture"), Inches(0.2), Inches(1.0), Inches(12.93), Inches(6.05))
 
-    # 5 User journey -----------------------------------------------------
-    s = d.slide(25, ["Visitors can Quick Share, open links and use the Crypto Lab without an account.",
-                     "Signing up creates keys in the browser, a recovery key and mandatory 2FA.",
-                     "Signed-in users manage files, shares, approvals, activity and privacy.",
-                     "Admins manage accounts and the audit log, but hold no file keys."])  # fmt: skip
+    # 5 User journey
+    s = d.slide(25, [])
     d.title(s, "User journey", "2 · Overview")
-    d.picture(s, diagram("User journey"), Inches(0.5), Inches(1.8), Inches(12.3), Inches(5.0))
+    d.picture(s, diagram("User journey"), Inches(0.2), Inches(1.0), Inches(12.93), Inches(6.05))
 
-    # 6 Key hierarchy ---------------------------------------------------
-    s = d.slide(25, ["The password is stretched with PBKDF2, then HKDF splits it into two unrelated keys.",
-                     "Only the auth key goes to the server, stored as an Argon2id hash; the KEK never leaves the browser.",
-                     "The KEK unlocks the private keys, which unlock each file's own key.",
-                     "Side branches: the recovery key also unlocks the private keys; a link secret unlocks one file key."])  # fmt: skip
-    d.title(s, "Core security: the key hierarchy", "3 · Core security")
-    d.picture(s, diagram("Key hierarchy"), Inches(0.4), Inches(1.9), Inches(12.5), Inches(4.9))
+    # 6 Key hierarchy
+    s = d.slide(25, [])
+    d.title(s, "The key hierarchy", "3 · Core security")
+    d.picture(s, diagram("Key hierarchy"), Inches(0.2), Inches(1.0), Inches(12.93), Inches(6.05))
 
-    # 7 Algorithm roles ---------------------------------------------------
-    s = d.slide(25, ["Each algorithm has exactly one job; read the right column as you point."])
-    d.title(s, "Core security: one job per algorithm", "3 · Core security")
+    # 7 Algorithm roles
+    s = d.slide(25, [])
+    d.title(s, "One job per algorithm", "3 · Core security")
     roles = [["Algorithm", "Job in Amanah"],
              ["AES-256-GCM", "Encrypts files and detects any change"],
              ["RSA-OAEP-3072", "Locks a file key for one recipient"],
@@ -326,136 +317,111 @@ def build() -> Path:
              ["PBKDF2 + HKDF", "Turns a password into two independent keys"],
              ["Argon2id", "Hardens the login hash the server stores"],
              ["Shamir 2-of-3", "Splits a key so two people must cooperate"]]  # fmt: skip
-    d.table(s, roles, Inches(1.2), Inches(1.95), Inches(10.9), [3.4, 7.5], size=22, row_h=0.7)
+    d.table(s, roles, X, Y, CW, [3.6, 8.93], size=28, row_h=0.85)
 
-    # 7 Signing in without revealing the password ------------------------
-    s = d.slide(35, ["Every user has a random salt; PBKDF2 is deliberately slow to resist guessing.",
-                     "HKDF gives two outputs: one for login, one to unlock keys; knowing one says nothing about the other.",
-                     "The server stores only an Argon2id hash of the auth key; a stolen database is not a login.",
-                     "Honest limit: the auth key itself is password-equivalent for step 1, so TOTP is still required (decision D-23)."])  # fmt: skip
+    # 8 Signing in
+    s = d.slide(35, [])
     d.title(s, "Signing in without revealing the password", "3 · Core security")
-    d.text(s, Inches(0.7), Inches(1.9), Inches(7.6), Inches(4.6), [
-        "Random per-user salt + PBKDF2 (slow)",
+    d.text(s, X, Inches(1.25), Inches(8.0), Inches(5.9), [
+        "Random per-user salt + slow PBKDF2",
         "HKDF splits: auth key | key-encryption key",
         "Server stores only Argon2id(auth key)",
         "Private keys AES-GCM-encrypted under the KEK",
         "Step 2: TOTP code, mandatory for everyone",
-    ], 26, color=INK)  # fmt: skip
-    d.card(s, Inches(8.6), Inches(1.9), Inches(4.1), Inches(3.9), "Honest limit (D-23)", [
+    ], 34, color=INK)  # fmt: skip
+    d.card(s, Inches(8.6), Inches(1.2), Inches(4.33), Inches(5.9), "Honest limit (D-23)", [
         "The auth key is password-equivalent for sign-in step 1.",
         "TOTP still blocks a stolen auth key.",
         "Future: OPAQUE / SRP.",
-    ], AMBER, size=20)  # fmt: skip
+    ], AMBER, size=26, head_size=28)  # fmt: skip
 
-    # 8 Sharing = locking a copy of the key ------------------------------
-    s = d.slide(30, ["Sharing never sends the file again: Alice's browser locks a copy of the file key with Bob's public key.",
-                     "Bob's public key is checked by fingerprint the first time and then pinned, so a swapped key is noticed.",
-                     "Alice's signing key is stored encrypted under her KEK; only her unlocked browser can sign.",
-                     "File types: an allowlist checked from the first bytes before encryption and after decryption; hygiene, not malware protection."])  # fmt: skip
+    # 9 Sharing = locking a key
+    s = d.slide(30, [])
     d.title(s, "Sharing = locking a copy of the file key", "3 · Core security")
-    d.picture(s, diagram("Sharing a file key"), Inches(0.4), Inches(1.85), Inches(8.1), Inches(3.1))
-    d.text(s, Inches(0.7), Inches(5.1), Inches(7.6), Inches(1.8), [
+    d.picture(s, diagram("Sharing a file key"), Inches(0.2), Inches(1.0), Inches(12.93), Inches(3.2))
+    d.text(s, X, Inches(4.45), Inches(6.3), Inches(2.7), [
         "Recipient key: fingerprint checked, then pinned",
         "Signing key: encrypted under the owner's KEK",
-    ], 24, color=INK)  # fmt: skip
-    d.card(s, Inches(8.7), Inches(1.9), Inches(4.0), Inches(4.9), "File types", [
+    ], 26, color=INK)  # fmt: skip
+    d.card(s, Inches(6.9), Inches(4.3), Inches(6.03), Inches(2.85), "File types", [
         "Allowed: documents, images, audio/video, zip",
         "Refused: executables, scripts, macro Office files",
-        "Checked by first bytes, before and after",
-        "Hygiene, not malware protection",
-    ], size=20)  # fmt: skip
+        "First bytes checked before and after; hygiene, not malware protection",
+    ], size=20, head_size=24)  # fmt: skip
 
-    # 9 Sharing workflows ------------------------------------------------
-    s = d.slide(50, ["Follow one file, Transcript.pdf, through the four options (do not read the table).",
-                     "Share with a user: a role and optional expiry; appears in Shared with me; revoke can rotate the key.",
-                     "Share link: expiry, download limit, one-time, password; sent through any app.",
-                     "Quick Share: no account, 10 MB, 7 days, 10 downloads.",
-                     "Restricted: the requester asks, 2 of 3 approvers agree, one download within 24 hours."])  # fmt: skip
+    # 10 Four ways to share
+    s = d.slide(50, [])
     d.title(s, "Four ways to share Transcript.pdf", "4 · Sharing workflows")
     wf = [["Option", "Who receives it", "Account?", "Limits"],
           ["Share with a user", "A named user (viewer / editor)", "Yes", "Expiry, downloads, revoke + rotate"],
           ["Share link", "Anyone with the link", "No", "≤ 30 days, one-time, password"],
           ["Quick Share", "Anyone with the link", "No (sender too)", "10 MB, 7 days, 10 downloads"],
           ["Restricted", "Requester after 2 of 3 approvals", "Yes", "One download within 24 h"]]  # fmt: skip
-    d.table(s, wf, Inches(0.7), Inches(2.0), Inches(11.9), [2.6, 3.8, 2.0, 3.5], size=20, row_h=0.8)
+    d.table(s, wf, X, Y, CW, [2.75, 3.95, 2.05, 3.78], size=24, row_h=1.15)
 
-    # 10 Demo video -------------------------------------------------------
-    s = d.slide(60, ["Play the clip (about 60 seconds): upload with Under the hood on, the stored data is ciphertext,",
-                     "share with Bob after the fingerprint check, tamper with the stored file in the Attack Lab,",
-                     "Bob's download fails the authentication check: nothing is released and the event is logged.",
-                     "Full demo video: link on the last slide."])  # fmt: skip
+    # 11 Demo video
+    s = d.slide(60, [])
     d.title(s, "Demo: encrypt, share, tamper, detect", "5 · Demo")
     clip = ROOT / "deliverables" / "video" / "demo-clip.mp4"
     poster = FIG / "integrity-blocked.png"
+    vx, vy, vw, vh = Inches(1.05), Inches(1.05), Inches(11.23), Inches(6.32)  # 16:9
     if clip.exists():
-        s.shapes.add_movie(str(clip), Inches(1.2), Inches(1.75), Inches(10.9), Inches(5.2), poster_frame_image=str(poster) if poster.exists() else None, mime_type="video/mp4")
+        s.shapes.add_movie(str(clip), vx, vy, vw, vh, poster_frame_image=str(poster) if poster.exists() else None, mime_type="video/mp4")
     else:
-        d.picture(s, poster, Inches(1.2), Inches(1.75), Inches(10.9), Inches(5.2), border=True)
+        d.picture(s, poster, vx, vy, vw, vh, border=True)
 
-    # 11 Key screens ------------------------------------------------------
-    s = d.slide(15, ["Six key screens in one view; the rest are in the appendix and the video."])
+    # 12 Key screens
+    s = d.slide(15, [])
     d.title(s, "Key screens", "5 · Demo")
     shots = [("landing", "Landing + Quick Share"), ("signup-recovery", "Sign-up: recovery key, then 2FA"), ("my-files", "My Files"),
              ("share-modal", "Share with fingerprint check"), ("security-center", "Security Center"), ("attack-lab", "Attack Lab")]  # fmt: skip
     for i, (name, cap) in enumerate(shots):
-        x = Inches(0.6 + (i % 3) * 4.1)
-        y = Inches(1.75 + (i // 3) * 2.75)
-        d.picture(s, FIG / f"{name}.png", x, y, Inches(3.9), Inches(2.2), border=True)
-        d.text(s, x, y + Inches(2.2), Inches(3.9), Inches(0.45), cap, 16, True, INK, PP_ALIGN.CENTER)
+        x = Inches(0.3 + (i % 3) * 4.27)
+        y = Inches(1.0 + (i // 3) * 3.18)
+        d.picture(s, FIG / f"{name}.png", x, y, Inches(4.17), Inches(2.62), border=True)
+        d.text(s, x, y + Inches(2.62), Inches(4.17), Inches(0.45), cap, 18, True, INK, PP_ALIGN.CENTER)
 
-    # 12 STRIDE + risk ----------------------------------------------------
-    s = d.slide(35, ["STRIDE: the four threats that matter most, each with its defence.",
-                     "Risk = likelihood × impact on 1–5 scales; left is before our controls, right after.",
-                     "Worked example R-01, database breach exposes files: before 4 × 5 = 20 (critical).",
-                     "Control: zero-knowledge encryption, the server holds no keys. After: 4 × 1 = 4.",
-                     "Likelihood stays 4 because breaches still happen; impact falls because only ciphertext leaks."])  # fmt: skip
+    # 13 Risk
+    s = d.slide(35, [])
     d.title(s, "Risk assessment", "6 · Risk + GDPR")
     stride = [["STRIDE", "Threat", "Defence"],
               ["Spoofing", "Password guessing", "Mandatory TOTP, lockout"],
               ["Tampering", "File changed on server", "GCM tag + signature"],
               ["Info. disclosure", "Database stolen", "Only ciphertext stored"],
               ["Elevation", "Admin or IDOR access", "One access service, 404"]]  # fmt: skip
-    d.table(s, stride, Inches(0.6), Inches(1.9), Inches(6.2), [1.8, 2.2, 2.2], size=18, row_h=0.65)
-    d.picture(s, FIG / "heatmap-inherent.png", Inches(7.0), Inches(1.75), Inches(2.9), Inches(2.9))
-    d.picture(s, FIG / "heatmap-residual.png", Inches(9.95), Inches(1.75), Inches(2.9), Inches(2.9))
-    d.text(s, Inches(7.0), Inches(4.75), Inches(5.9), Inches(2.0), [
-        [("R-01 database breach: ", True, INK), ("4×5 = 20 → 4×1 = 4", False, INK)],
+    d.table(s, stride, X, Y, Inches(6.55), [1.95, 2.3, 2.3], size=20, row_h=1.15)
+    d.picture(s, FIG / "heatmap-inherent.png", Inches(7.05), Inches(1.0), Inches(2.95), Inches(3.4))
+    d.picture(s, FIG / "heatmap-residual.png", Inches(10.0), Inches(1.0), Inches(2.95), Inches(3.4))
+    d.card(s, Inches(7.1), Inches(4.55), Inches(5.83), Inches(2.6), "R-01 database breach", [
+        "Before: 4 × 5 = 20 (critical)",
         "Control: server holds no keys",
-    ], 20)  # fmt: skip
+        "After: 4 × 1 = 4 (low)",
+    ], size=22, head_size=24)  # fmt: skip
 
-    # 13 GDPR -------------------------------------------------------------
-    s = d.slide(20, ["Each GDPR right we support maps to a feature.",
-                     "Crypto-shredding destroys the keys, so encrypted copies, even in backups, become unreadable.",
-                     "It supports the right to erasure; it is not by itself proof of compliance."])  # fmt: skip
+    # 14 GDPR
+    s = d.slide(20, [])
     d.title(s, "Privacy and GDPR", "6 · Risk + GDPR")
     gdpr = [["GDPR article", "Amanah feature"],
             ["Art. 15 access, Art. 20 portability", "Export my data: ZIP built in the browser"],
             ["Art. 17 erasure", "Account deletion with crypto-shredding"],
             ["Art. 25 by design and default", "Zero-knowledge, metadata stripping, expiring links"],
             ["Art. 32 security of processing", "Encryption, audit log, attack testing"]]  # fmt: skip
-    d.table(s, gdpr, Inches(0.7), Inches(2.0), Inches(11.9), [4.8, 7.1], size=20, row_h=0.8)
+    d.table(s, gdpr, X, Y, CW, [5.0, 7.53], size=26, row_h=1.15)
 
-    # 14 How we tested ----------------------------------------------------
-    s = d.slide(30, [f"{m['backend']} backend tests: unit, API integration and security, including the access-control matrix.",
-                     f"{m['frontend']} frontend unit tests, including shared known-answer vectors between browser and server crypto.",
-                     f"{m['e2e']} end-to-end tests drive a real browser through sign-up, sharing, approvals and the Attack Lab.",
-                     f"Backend coverage {m['coverage']}: coverage shows how much code ran, not how secure it is."])  # fmt: skip
+    # 15 How we tested
+    s = d.slide(30, [])
     d.title(s, "How we tested", "7 · Attacks + results")
     stats = [(m["backend"], "backend tests", "unit, API, security"), (m["frontend"], "frontend tests", "incl. crypto vectors"),
              (m["e2e"], "end-to-end tests", "real browser"), (m["attacks"], "attacks blocked", "Attack Lab + tests")]  # fmt: skip
     for i, (num, label, sub) in enumerate(stats):
-        x = Inches(0.7 + i * 3.05)
-        d.card(s, x, Inches(2.0), Inches(2.85), Inches(2.6), num, [label, sub], GREEN if i == 3 else PRIMARY, size=20)
-    d.text(s, Inches(0.7), Inches(5.0), Inches(11.9), Inches(1.4), [
+        d.card(s, Inches(0.4 + i * 3.16), Inches(1.2), Inches(3.0), Inches(3.4), num, [label, sub], GREEN if i == 3 else PRIMARY, size=24, head_size=48)
+    d.text(s, X, Inches(4.95), CW, Inches(2.2), [
         f"Backend line coverage {m['coverage']}; crypto module {m['crypto_cov']}.",
         "Coverage measures how much code ran, not how secure it is.",
-    ], 22, color=BODY)  # fmt: skip
+    ], 28, color=INK)  # fmt: skip
 
-    # 15 Evidence table ---------------------------------------------------
-    s = d.slide(55, ["Each attack was run for real; actual results come from our test runs (metrics file).",
-                     "Tampering: AES-GCM releases nothing unless the tag verifies, so the file is never shown or saved.",
-                     "Brute force: 5 failures lock the account for 15 minutes and the IP is rate-limited; TOTP is the main barrier.",
-                     "The full table of 12 attacks is in the appendix."])  # fmt: skip
+    # 16 Evidence table
+    s = d.slide(55, [])
     d.title(s, "Attacks: expected vs actual", "7 · Attacks + results")
     ev = [["Attack", "Expected outcome", "Actual"],
           ["Ciphertext tampering", "Download blocked, event logged", "Pass"],
@@ -466,46 +432,41 @@ def build() -> Path:
           ["SQL injection", "Treated as data, generic error", "Pass"],
           ["Stored XSS file name", "Rendered as text", "Pass"],
           ["Admin reads a file", "404, admins hold no keys", "Pass"]]  # fmt: skip
-    d.table(s, ev, Inches(0.7), Inches(1.8), Inches(11.9), [4.0, 6.3, 1.6], size=18, row_h=0.56)
+    d.table(s, ev, X, Y, CW, [4.4, 6.5, 1.63], size=22, row_h=0.66)
 
-    # 16 Limitations ------------------------------------------------------
-    s = d.slide(25, ["Honest limits: a fully malicious server could serve modified JavaScript; this is the limit of web-based E2EE.",
-                     "Fingerprint checks depend on users actually comparing them.",
-                     "The server cannot scan ciphertext; the file-type allowlist is hygiene only.",
-                     "Others in the report: lockout abuse, link leaks via history, revoked users keep downloaded copies.",
-                     "Future work: OPAQUE/SRP login, chunked large files, verified key directory, email alerts, HTTPS deployment."])  # fmt: skip
+    # 17 Limitations
+    s = d.slide(25, [])
     d.title(s, "Limitations and future work", "8 · Limitations")
-    d.card(s, Inches(0.7), Inches(1.9), Inches(6.1), Inches(4.7), "Limitations", [
+    d.card(s, X, Inches(1.2), Inches(6.35), Inches(5.95), "Limitations", [
         "A malicious server could ship modified JavaScript",
         "Fingerprint checks depend on users",
         "Server cannot scan ciphertext for malware",
         "Auth key is password-equivalent (step 1)",
-    ], AMBER, size=22)  # fmt: skip
-    d.card(s, Inches(7.0), Inches(1.9), Inches(5.6), Inches(4.7), "Future work", [
+    ], AMBER, size=26, head_size=30)  # fmt: skip
+    d.card(s, Inches(6.95), Inches(1.2), Inches(5.98), Inches(5.95), "Future work", [
         "OPAQUE / SRP password login",
         "Chunked encryption for large files",
         "Verified key directory",
         "Email alerts, HTTPS deployment",
-    ], size=22)  # fmt: skip
+    ], size=26, head_size=30)  # fmt: skip
 
-    # 17 Conclusion -------------------------------------------------------
-    s = d.slide(15, ["Close with the sentence on the slide.",
-                     "Point to the QR code for the repository and invite questions."])  # fmt: skip
-    d.text(s, Inches(0.7), Inches(1.4), Inches(8.2), Inches(2.6),
-           "Even we can't read your files, and we attacked our own system to show where that holds and where it doesn't.", 32, True, INK)  # fmt: skip
-    d.text(s, Inches(0.7), Inches(4.4), Inches(8.2), Inches(1.5), [REPO, "Thank you · Questions?"], 26, color=PRIMARY)
+    # 18 Conclusion
+    s = d.slide(15, [])
+    d.text(s, Inches(0.5), Inches(0.9), Inches(8.4), Inches(3.6),
+           "Even we can't read your files, and we attacked our own system to show where that holds and where it doesn't.", 40, True, INK)  # fmt: skip
+    d.text(s, Inches(0.5), Inches(5.0), Inches(8.4), Inches(2.0), [REPO, "Thank you · Questions?"], 30, True, PRIMARY)
     qr_path = qr(REPO, FIG / "qr-repo.png")
-    s.shapes.add_picture(str(qr_path), Inches(9.4), Inches(1.6), Inches(3.2), Inches(3.2))
-    d.text(s, Inches(9.4), Inches(4.85), Inches(3.2), Inches(0.5), "Source code", 18, True, INK, PP_ALIGN.CENTER)
+    s.shapes.add_picture(str(qr_path), Inches(9.0), Inches(1.0), Inches(4.0), Inches(4.0))
+    d.text(s, Inches(9.0), Inches(5.1), Inches(4.0), Inches(0.5), "Source code", 22, True, INK, PP_ALIGN.CENTER)
 
-    # ---------------------------------------------------------------- appendix
+    # Appendix
     d.main = False
     s = d.slide(0, ["Privacy features of current products, from vendor documentation."])
     d.title(s, "Appendix A: privacy comparison", "Appendix")
-    table2 = comp.get("privacy_table")
-    if table2:
-        cols = [2.2] + [(11.9 - 2.2) / (len(table2[0]) - 1)] * (len(table2[0]) - 1)
-        d.table(s, table2, Inches(0.7), Inches(1.95), Inches(11.9), cols, size=18, row_h=0.62)
+    t2 = comp.get("privacy_table")
+    if t2:
+        n = len(t2[0]) - 1
+        d.table(s, t2, X, Y, CW, [2.33] + [(12.53 - 2.33) / n] * n, size=20, row_h=0.82)
 
     s = d.slide(0, ["All attack simulations with the real results."])
     d.title(s, "Appendix B: all attack simulations", "Appendix")
@@ -522,28 +483,28 @@ def build() -> Path:
             ["Audit log edit", "Verify finds the entry", "Pass"],
             ["Link guessing", "All 404, then 429", "Pass"],
             ["Admin overreach", "404 on every file API", "Pass"]]  # fmt: skip
-    d.table(s, full, Inches(0.7), Inches(1.7), Inches(11.9), [4.0, 6.3, 1.6], size=18, row_h=0.42)
+    d.table(s, full, X, Y, CW, [4.4, 6.5, 1.63], size=18, row_h=0.46)
 
     s = d.slide(0, ["More screens for questions."])
     d.title(s, "Appendix C: more screens", "Appendix")
     more = [("shared-with-me", "Shared with me"), ("share-page", "Public share page"), ("approvals", "Approvals"),
             ("audit-verify", "Audit chain verified"), ("admin-dashboard", "Admin dashboard"), ("integrity-blocked", "Tampered download blocked")]  # fmt: skip
     for i, (name, cap) in enumerate(more):
-        x = Inches(0.6 + (i % 3) * 4.1)
-        y = Inches(1.75 + (i // 3) * 2.75)
-        d.picture(s, FIG / f"{name}.png", x, y, Inches(3.9), Inches(2.2), border=True)
-        d.text(s, x, y + Inches(2.2), Inches(3.9), Inches(0.45), cap, 16, True, INK, PP_ALIGN.CENTER)
+        x = Inches(0.3 + (i % 3) * 4.27)
+        y = Inches(1.0 + (i // 3) * 3.18)
+        d.picture(s, FIG / f"{name}.png", x, y, Inches(4.17), Inches(2.62), border=True)
+        d.text(s, x, y + Inches(2.62), Inches(4.17), Inches(0.45), cap, 18, True, INK, PP_ALIGN.CENTER)
 
     s = d.slide(0, ["Numbers behind the results slide, all from real runs."])
     d.title(s, "Appendix D: measured numbers", "Appendix")
-    d.text(s, Inches(0.7), Inches(1.9), Inches(11.9), Inches(4.8), [
+    d.text(s, X, Inches(1.25), CW, Inches(5.9), [
         f"Backend: {m['backend']} tests passed, {m['coverage']} line coverage",
         f"Frontend: {m['frontend']} unit tests passed; crypto module {m['crypto_cov']} line coverage",
         f"End-to-end: {m['e2e']} tests passed in Microsoft Edge",
         f"Encrypt + sign + upload 10 MB: median {m['up10']} (target < 5 s)",
         f"Server memory when idle: {m['mem']} (target < 200 MB)",
         "Dependency audits: pip-audit and npm audit report 0 known vulnerabilities",
-    ], 24, color=INK)  # fmt: skip
+    ], 26, color=INK)  # fmt: skip
 
     out = ROOT / "deliverables" / "Amanah-Presentation.pptx"
     cp = d.prs.core_properties

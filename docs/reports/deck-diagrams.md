@@ -65,7 +65,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  FK["Alice's<br/>file key"] --> W{"Wrap with<br/>Bob's public key"}
+  FK["Alice's file key"] --> W{"Wrap with Bob's<br/>public key"}
   BP["Bob's public key<br/>fingerprint pinned"] --> W
-  W --> WK[("Wrapped key<br/>on server")] --> U{"Bob unwraps<br/>privately"} --> D["Decrypt +<br/>verify signature"]
+  W --> WK[("Wrapped key<br/>on server")]
+  WK --> U{"Bob unwraps with<br/>his private key"}
+  U --> D["Decrypt +<br/>verify Alice's signature"]
 ```
