@@ -106,3 +106,38 @@ def login(s: Session, password: str | None = None) -> Any:
     r = c.post("/api/auth/login/totp", json={"code": s.code()})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def upload(
+    s: Session,
+    data: bytes = b"hello amanah",
+    name: str = "report.pdf",
+    *,
+    classification: str = "internal",
+    folder_id: str | None = None,
+) -> tuple[dict[str, Any], dc.EncryptedFile]:
+    import json
+    import uuid
+
+    ef = dc.encrypt_file(data, name, "application/pdf", str(uuid.uuid4()), str(uuid.uuid4()))
+    meta = dc.upload_meta(s.user, ef, folder_id=folder_id, classification=classification)
+    r = s.client.post(
+        "/api/files",
+        data={"meta": json.dumps(meta)},
+        files={"blob": ("blob", ef.content_ct, "application/octet-stream")},
+    )
+    assert r.status_code == 200, r.text
+    return r.json(), ef
+
+
+def share_with(
+    owner: Session, file_id: str, ef: dc.EncryptedFile, recipient: Session, **kw: Any
+) -> Any:
+    body = {
+        "recipient_id": recipient.user.id,
+        "role": kw.pop("role", "viewer"),
+        "wrapped_key": b64u_encode(dc.wrap(recipient.user.enc.public_key(), ef.file_key)),
+        "allow_reshare": kw.pop("allow_reshare", False),
+        **kw,
+    }
+    return owner.client.post(f"/api/files/{file_id}/shares", json=body)

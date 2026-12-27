@@ -15,9 +15,10 @@ from starlette.requests import Request
 from app.config import BACKEND_DIR, Settings, get_settings
 from app.db import make_engine, migrate
 from app.errors import error_body, install_error_handlers
-from app.routers import account, auth, health, users
+from app.routers import account, auth, files, folders, health, users
 from app.security.csrf import CSRFMiddleware
 from app.security.headers import SecurityHeadersMiddleware
+from app.security.limits import BodySizeMiddleware
 from app.services import cleanup
 
 FRONTEND_DIST = BACKEND_DIR.parent / "frontend" / "dist"
@@ -46,9 +47,12 @@ def create_app(settings: Settings | None = None, *, run_jobs: bool = True) -> Fa
     app.state.sessionmaker = factory
     install_error_handlers(app)
     # Order: the last added runs first, so headers wrap everything (even CSRF 403s).
+    app.add_middleware(
+        BodySizeMiddleware, max_file_mb=settings.max_file_mb, quick_max_mb=settings.quick_max_mb
+    )
     app.add_middleware(CSRFMiddleware, https=settings.https)
     app.add_middleware(SecurityHeadersMiddleware, https=settings.https)
-    for module in (health, auth, account, users):
+    for module in (health, auth, account, users, folders, files):
         app.include_router(module.router, prefix="/api")
     _mount_frontend(app, FRONTEND_DIST)
     return app
