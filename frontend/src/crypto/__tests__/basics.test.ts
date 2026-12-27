@@ -11,7 +11,6 @@ import {
   crockfordDecode,
   crockfordEncode,
   CryptoError,
-  deriveFromPassword,
   deriveFromPasswordUnchecked,
   deriveFromRecovery,
   formatRecoveryKey,

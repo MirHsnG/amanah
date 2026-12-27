@@ -7,7 +7,6 @@ import {
   decryptFolderName,
   decryptMeta,
   decryptPrivateRaw,
-  deriveFromPassword,
   deriveFromPasswordUnchecked,
   encryptFile,
   encryptFolderName,
