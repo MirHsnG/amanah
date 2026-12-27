@@ -195,7 +195,7 @@ Email → enter recovery key → browser decrypts private keys with it → choos
 - Empty state with dropzone.
 
 **Upload flow (modal):**
-1. Drop files (multi). Client checks size (e.g. max 100 MB) and type allow-list.
+1. Drop files (multi). Client checks size (max 50 MB) and the file-type allowlist (SDS 5.4); refused files show which types are allowed.
 2. Option toggles: `Strip metadata (EXIF/GPS)` on by default for images and PDFs (GDPR); classification select (default Internal).
 3. Progress per file with stages: Encrypting → Signing → Uploading → Done.
 4. Server enforces size and quota and stores the ciphertext under a random name. (The server cannot inspect file types: it only ever sees ciphertext. Type checks happen in the browser before encryption, and again after decryption on download, where a mismatch between extension and real type shows a warning. This trade-off goes in the report.)

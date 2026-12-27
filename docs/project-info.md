@@ -15,3 +15,9 @@ Used on the report title page, slides and README. Leave a field as `[TODO]` if u
 | Presentation date | [TODO] |
 | Presentation length (minutes) | [TODO] |
 | Report length limit / format rules | [TODO] |
+| University report template provided? (yes + file path / no) | [TODO] |
+| Demo video length limit | [TODO] |
+| Demo video URL (after you upload it) | [TODO] |
+| GitHub repo URL | https://github.com/MirHsnG/amanah |
+| Repo access at submission (public / invite instructor) | [TODO] |
+| Brochure: printed or digital only? | [TODO] |

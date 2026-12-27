@@ -162,7 +162,23 @@ meta       = JSON {"name": "...", "type": "mime", "size": n}
 meta_ct    = AES-GCM(file_key, iv_m, meta, AAD="amanah/v1/meta/{file_id}/{version_id}")
 ```
 
-Files are encrypted in one shot (max 50 MB, D-07). Before encryption the browser runs `filetype.ts` (magic bytes vs extension; block executables: MZ, ELF, Mach-O, scripts by extension) and `metadata.ts` (re-encode JPEG/PNG through a canvas to drop EXIF; strip PDF Info dict where feasible; toggle on by default for images).
+Files are encrypted in one shot (max 50 MB, D-07). Before encryption the browser runs `filetype.ts` and `metadata.ts`.
+
+**File-type allowlist (D-22, fail closed).** `filetype.ts` accepts a file only if its extension is on this list **and** its first bytes match the expected signature. Everything else is refused with a message naming the allowed types. The same check runs again after decryption on download (FR-FILE-08).
+
+| Group | Extensions | Signature check |
+| --- | --- | --- |
+| Documents | pdf | `%PDF-` |
+| | docx, xlsx, pptx, odt, ods, odp | ZIP header `PK\x03\x04` and the expected internal part (`[Content_Types].xml` for OOXML, `mimetype` for ODF) |
+| | txt, csv, md | valid UTF-8, no NUL bytes |
+| | rtf | `{\rtf` |
+| Images | jpg/jpeg, png, gif, webp | `FF D8 FF`, `89 50 4E 47`, `GIF8`, `RIFF....WEBP` |
+| Audio / video | mp3, wav, mp4, webm | `ID3` or frame sync, `RIFF....WAVE`, `ftyp` at offset 4, `1A 45 DF A3` |
+| Archives | zip | `PK\x03\x04`; UI shows "Archives can hide other files; only open if you trust the sender" |
+
+Explicitly refused even if renamed: Windows/Linux/macOS executables (`MZ`, `\x7fELF`, Mach-O magic), installers and scripts (exe, dll, msi, bat, cmd, ps1, vbs, js, jar, sh, apk, scr, com, lnk, hta, iso), and macro-enabled Office files (docm, xlsm, pptm). In the report and slides this is described as **type hygiene that reduces casual abuse, not malware protection**: a modified client can skip it, and the server cannot check ciphertext (D-08).
+
+`metadata.ts`: re-encode JPEG/PNG/WebP through a canvas to drop EXIF/GPS; strip the PDF Info dictionary where feasible; on by default for images.
 
 ### 5.5 Key wrapping (FR-SHR-02)
 
@@ -536,7 +552,7 @@ Each phase ends with tests passing and something demo-able. Update `docs/STATUS.
 | P6 Audit + security | audit chain + verify, activity page, Security Center, alerts, admin dashboard + users | FR-AUD-*, FR-SEC-*, FR-ADM-01..03/05/06 |
 | P7 Showpieces | Attack Lab + demo seed, Crypto Lab, GDPR export + delete | FR-LAB-*, FR-PRV-* |
 | P8 Stretch | Shamir approvals, key rotation, canaries, Playwright | FR-APR-*, FR-SHR-07, FR-ADM-04 |
-| P9 Reports and presentation | everything in `docs/REPORTS.md`: R1 main report (DOCX + PDF) with threat model, risk assessment + register (XLSX), policies, GDPR, OWASP, crypto and test chapters; P1 deck (PPTX); P2 demo script; P3 Q&A sheet; P4 backup video | course weeks 1–2, 10–15 |
+| P9 Submission deliverables | everything in `docs/REPORTS.md`, following its global rules G-1..G-9: B1 brochure, R1 report (DOCX + PDF) with R2–R8, risk register (XLSX), P1 deck (PPTX + PDF), P2 demo script, P3 Q&A sheet, GH submission-ready repo, V1 demo video | course weeks 1–2, 10–15 |
 
 ## 15. Decisions
 
@@ -563,6 +579,8 @@ Each phase ends with tests passing and something demo-able. Update `docs/STATUS.
 | D-19 | Audit lock held until the caller's transaction ends | Prevents duplicate `seq` and chain forks |
 | D-20 | Rotation multipart: one `meta` part + one `blobs` part per version (filename = version id), epoch check | Atomic, race-safe rotation |
 | D-21 | Audit entries not auto-pruned; retention by export + anchored new chain | Pruning would break contiguity checks (deviation from FR-PRV-05) |
+| D-22 | File-type allowlist instead of a blocklist | Fail closed: unknown types are refused; easier to justify than an ever-growing blocklist |
+| D-23 | The auth key is accepted as a password-equivalent login secret | Whoever captures `auth_key` in transit could pass step 1 of sign-in (not step 2: TOTP is still required) but learns nothing that decrypts data (the KEK is an independent HKDF branch). Mitigations: HTTPS in any real deployment, Argon2id storage (a DB thief cannot reuse the stored hash), mandatory TOTP, lockout. A password-authenticated key exchange (OPAQUE or SRP) would remove it; listed as future work and stated honestly in slides and Q&A |
 
 New decisions go in `docs/decisions/D-NN-short-name.md` (context, decision, consequences) and in this table.
 
@@ -574,3 +592,4 @@ New decisions go in `docs/decisions/D-NN-short-name.md` (context, decision, cons
 | --- | --- | --- |
 | 2026-12-27 | 1.0 | First version. |
 | 2026-12-27 | 1.1 | Added decisions D-15 to D-21 made during implementation; public integrity-failure endpoint (9.7). |
+| 2026-12-27 | 1.2 | File-type allowlist in 5.4 (D-22, replaces the blocklist); auth key recorded as password-equivalent for sign-in step 1 (D-23); P9 covers all five submission deliverables. |

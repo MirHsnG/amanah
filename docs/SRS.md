@@ -93,7 +93,7 @@ These are the heart of the project. Every module must uphold them.
 | --- | --- |
 | FR-FILE-01 | A user can upload one or more files (max 50 MB each, quota 1 GB per user). The browser encrypts content and name before upload. |
 | FR-FILE-02 | Each upload is signed by the uploader (FR-KEY-02) over a manifest binding file id, version, owner and ciphertext hashes. |
-| FR-FILE-03 | The browser checks the file's real type (magic bytes) against its extension before encryption and refuses executables and mismatches. |
+| FR-FILE-03 | The browser accepts only file types on the allowlist (SDS 5.4), checks the real type (magic bytes) against the extension before encryption, and refuses anything else, including mismatches. This is a hygiene check, not malware protection (D-08, D-22). |
 | FR-FILE-04 | For images and PDFs, the browser strips metadata (EXIF/GPS, document info) before encryption, on by default, with a toggle. |
 | FR-FILE-05 | Each file has a classification: Public, Internal (default), Confidential, Restricted. |
 | FR-FILE-06 | A user can list, rename, move between folders, and create folders. Folder names are encrypted like file names. |
@@ -264,3 +264,4 @@ These are the heart of the project. Every module must uphold them.
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-27 | 1.0 | First version. |
+| 2026-12-27 | 1.2 | FR-FILE-03 uses the file-type allowlist (SDS 5.4, D-22) and is described as hygiene, not malware protection. |
