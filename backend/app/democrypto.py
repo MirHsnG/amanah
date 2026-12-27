@@ -90,6 +90,8 @@ def sign_raw(priv: ec.EllipticCurvePrivateKey, data: bytes) -> bytes:
 
 
 def raw_to_der(sig: bytes) -> bytes:
+    if len(sig) != 64:  # only canonical raw r||s, no malleable variants
+        raise ValueError("bad signature length")
     return encode_dss_signature(int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big"))
 
 

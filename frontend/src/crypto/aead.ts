@@ -32,6 +32,7 @@ export async function aesGcmDecrypt(
   ct: Uint8Array,
   aad: string,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (iv.length !== 12) throw new CryptoError('decrypt_failed')
   try {
     const pt = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: buf(iv), additionalData: utf8(aad), tagLength: 128 },

@@ -12,6 +12,7 @@ import {
   crockfordEncode,
   CryptoError,
   deriveFromPassword,
+  deriveFromPasswordUnchecked,
   deriveFromRecovery,
   formatRecoveryKey,
   fromUtf8,
@@ -63,8 +64,8 @@ describe('kdf', () => {
   const salt = new Uint8Array(16).fill(7)
 
   it('FR-AUTH-01: deterministic and matches an independent PBKDF2+HKDF', async () => {
-    const a = await deriveFromPassword('correct horse', salt, 1000)
-    const b = await deriveFromPassword('correct horse', salt, 1000)
+    const a = await deriveFromPasswordUnchecked('correct horse', salt, 1000)
+    const b = await deriveFromPasswordUnchecked('correct horse', salt, 1000)
     expect(a.authKey).toEqual(b.authKey)
     expect(a.authKey).toHaveLength(32)
     const master = pbkdf2Sync('correct horse', salt, 1000, 32, 'sha256')
@@ -73,7 +74,7 @@ describe('kdf', () => {
   })
 
   it('INV-07: KEK is non-extractable and independent of the auth key', async () => {
-    const { authKey, kek } = await deriveFromPassword('pw', salt, 1000)
+    const { authKey, kek } = await deriveFromPasswordUnchecked('pw', salt, 1000)
     expect(kek.extractable).toBe(false)
     const master = pbkdf2Sync('pw', salt, 1000, 32, 'sha256')
     const kekBytes = new Uint8Array(hkdfSync('sha256', master, new Uint8Array(0), 'amanah/v1/kek', 32))
@@ -84,8 +85,8 @@ describe('kdf', () => {
   })
 
   it('FR-AUTH-01: NFKC normalisation', async () => {
-    const a = await deriveFromPassword('ﬁ', salt, 1000) // ligature fi
-    const b = await deriveFromPassword('fi', salt, 1000)
+    const a = await deriveFromPasswordUnchecked('ﬁ', salt, 1000) // ligature fi
+    const b = await deriveFromPasswordUnchecked('fi', salt, 1000)
     expect(a.authKey).toEqual(b.authKey)
   })
 

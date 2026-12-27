@@ -8,6 +8,7 @@ import {
   decryptMeta,
   decryptPrivateRaw,
   deriveFromPassword,
+  deriveFromPasswordUnchecked,
   encryptFile,
   encryptFolderName,
   encryptPrivate,
@@ -52,7 +53,7 @@ describe('keys', () => {
       signPkcs8: await exportPkcs8(signPair.privateKey),
       vaultKeyRaw,
     }
-    const { kek } = await deriveFromPassword('pw', randomBytes(16), 1000)
+    const { kek } = await deriveFromPasswordUnchecked('pw', randomBytes(16), 1000)
     const blobs = await encryptPrivate(kek, raw)
     const back = await decryptPrivateRaw(kek, blobs)
     expect(back.encPkcs8).toEqual(raw.encPkcs8)
@@ -60,7 +61,7 @@ describe('keys', () => {
     expect(back.vaultKeyRaw).toEqual(raw.vaultKeyRaw)
     // Swapping blobs breaks the AAD binding.
     await expect(decryptPrivateRaw(kek, { ...blobs, priv_enc: blobs.priv_sign })).rejects.toThrow(CryptoError)
-    const { kek: wrong } = await deriveFromPassword('nope', randomBytes(16), 1000)
+    const { kek: wrong } = await deriveFromPasswordUnchecked('nope', randomBytes(16), 1000)
     await expect(decryptPrivateRaw(wrong, blobs)).rejects.toThrow(CryptoError)
   }, 30_000)
 

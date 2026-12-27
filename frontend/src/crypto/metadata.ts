@@ -25,8 +25,10 @@ export function jpegHasExif(bytes: Uint8Array): boolean {
 }
 
 /**
- * Blank a simple "/Info N 0 R" reference with spaces of equal length, so all
- * xref byte offsets stay valid. Anything more complex is left untouched.
+ * Blank the document Info dictionary: the trailer reference "/Info N G R" and
+ * the body of object "N G obj << ... >>" are overwritten with spaces of equal
+ * length, so every xref byte offset stays valid. XMP metadata streams are not
+ * touched (stated in the UI note).
  */
 export function blankPdfInfo(bytes: Uint8Array): { bytes: Uint8Array<ArrayBuffer>; changed: boolean } {
   const out = new Uint8Array(bytes)
@@ -34,11 +36,39 @@ export function blankPdfInfo(bytes: Uint8Array): { bytes: Uint8Array<ArrayBuffer
   const text = new TextDecoder('latin1').decode(bytes)
   const re = /\/Info\s+\d+\s+\d+\s+R/g
   let changed = false
+  const objects = new Set<string>()
   for (const m of text.matchAll(re)) {
     out.fill(0x20, m.index!, m.index! + m[0].length)
+    const [, num, gen] = /\/Info\s+(\d+)\s+(\d+)/.exec(m[0])!
+    objects.add(`${num} ${gen}`)
     changed = true
   }
+  for (const id of objects) {
+    const [num, gen] = id.split(' ')
+    const objRe = new RegExp(`(?:^|[^0-9])${num}\\s+${gen}\\s+obj\\s*<<`, 'g')
+    for (const m of text.matchAll(objRe)) {
+      const open = m.index! + m[0].length - 2
+      const close = matchingDictEnd(text, open)
+      if (close > open) out.fill(0x20, open + 2, close)
+    }
+  }
   return { bytes: out, changed }
+}
+
+/** Index of the ">>" closing the dictionary that opens at `open` ("<<"), or -1. */
+function matchingDictEnd(text: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < text.length - 1; i++) {
+    if (text[i] === '<' && text[i + 1] === '<') {
+      depth++
+      i++
+    } else if (text[i] === '>' && text[i + 1] === '>') {
+      depth--
+      if (depth === 0) return i
+      i++
+    }
+  }
+  return -1
 }
 
 async function reencodeImage(file: File): Promise<Uint8Array<ArrayBuffer> | null> {
@@ -76,7 +106,7 @@ export async function stripMetadata(file: File): Promise<StripResult> {
     } else if (file.type === 'application/pdf') {
       const { bytes, changed } = blankPdfInfo(original)
       result = changed
-        ? { bytes, stripped: true, note: 'PDF Info dictionary reference removed' }
+        ? { bytes, stripped: true, note: 'PDF document info (author, title, producer) removed; XMP metadata, if any, is kept' }
         : { bytes: original, stripped: false, note: 'No simple PDF Info reference found; left unchanged' }
     }
   } catch {

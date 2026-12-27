@@ -11,6 +11,8 @@ export interface TypeCheck {
 const BLOCKED_EXT = new Set([
   'exe', 'dll', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'js', 'jse', 'wsf',
   'sh', 'jar', 'apk', 'app', 'elf', 'bin', 'hta', 'cpl', 'lnk',
+  'reg', 'vbe', 'wsh', 'ws', 'msc', 'scf', 'url', 'pif', 'psm1', 'command',
+  'html', 'htm', 'xhtml', 'svg', 'py', 'pyw', 'msp', 'gadget', 'iso', 'dmg',
 ])
 
 // Which detected type each known extension must match.
@@ -61,8 +63,10 @@ function sniff(bytes: Uint8Array): string | null {
 }
 
 export function detectType(bytes: Uint8Array, name: string): TypeCheck {
-  const dot = name.lastIndexOf('.')
-  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+  // Windows and browsers drop trailing dots/spaces on save, so "run.bat." is a .bat.
+  const clean = name.normalize('NFKC').replace(/[\s.]+$/u, '')
+  const dot = clean.lastIndexOf('.')
+  const ext = dot >= 0 ? clean.slice(dot + 1).toLowerCase() : ''
   const exe = isExecutable(bytes)
   let result: TypeCheck
   if (exe) {

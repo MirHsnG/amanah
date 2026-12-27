@@ -51,6 +51,28 @@ export async function deriveFromPassword(
   salt: Uint8Array,
   iterations = PBKDF2_ITERATIONS,
 ): Promise<{ authKey: Uint8Array<ArrayBuffer>; kek: CryptoKey }> {
+  // The salt and iteration count come from the server (prelogin). A malicious
+  // server could send iterations=1 to make the auth key cheap to brute-force,
+  // so the browser refuses anything weaker than SDS 5.1.
+  if (
+    !Number.isInteger(iterations) ||
+    iterations < PBKDF2_ITERATIONS ||
+    iterations > MAX_ITERATIONS ||
+    salt.length !== 16
+  ) {
+    throw new CryptoError('weak_kdf')
+  }
+  return deriveFromPasswordUnchecked(password, salt, iterations)
+}
+
+export const MAX_ITERATIONS = 2_000_000
+
+/** Same derivation without the parameter floor. Tests only (fast iterations). */
+export async function deriveFromPasswordUnchecked(
+  password: string,
+  salt: Uint8Array,
+  iterations: number,
+): Promise<{ authKey: Uint8Array<ArrayBuffer>; kek: CryptoKey }> {
   const start = performance.now()
   const master = await pbkdf2(password, salt, iterations)
   const masterKey = await importHkdf(master)
