@@ -28,6 +28,7 @@ from app.schemas.account import (
 from app.security import cookies
 from app.services import audit, passwords, sessions, signin, totp
 from app.services.encoding import b64u_decode
+from app.services.ratelimit import limiter
 from app.services.views import user_out, vault_out
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -37,8 +38,16 @@ def _bad_code() -> AppError:
     return Unauthorized("The code or password is not correct.", code="invalid_code")
 
 
+def _guard(auth: Auth) -> None:
+    # A locked account gets no more guesses, even with a valid session (FR-AUTH-06).
+    limiter.hit("account_verify", auth.user.id)
+    if sessions.is_locked(auth.user):
+        raise _bad_code()
+
+
 def _require_code(db: Session, settings: Settings, auth: Auth, code: str) -> None:
     """Sensitive changes need a fresh TOTP code; failures count toward lockout."""
+    _guard(auth)
     if not signin.check_totp(settings, auth.user, code):
         signin.record_failure(db, settings, auth.user, auth.actor, "bad_code")
         db.commit()
@@ -46,6 +55,7 @@ def _require_code(db: Session, settings: Settings, auth: Auth, code: str) -> Non
 
 
 def _require_password(db: Session, settings: Settings, auth: Auth, auth_key: str) -> None:
+    _guard(auth)
     if not passwords.verify_secret(auth.user.auth_hash, b64u_decode(auth_key)):
         signin.record_failure(db, settings, auth.user, auth.actor, "bad_password")
         db.commit()
@@ -416,6 +426,14 @@ def entry_out(e: AuditEntry) -> dict[str, Any]:
     }
 
 
+def own_entry_out(e: AuditEntry, user_id: str) -> dict[str, Any]:
+    """An entry as its subject sees it: another actor's IP and device stay hidden."""
+    out = entry_out(e)
+    if e.actor_id != user_id:
+        out["ip"] = out["device"] = None
+    return out
+
+
 @router.get("/activity", response_model=None)
 def activity(
     event: str | None = Query(default=None, max_length=40),
@@ -425,7 +443,9 @@ def activity(
     auth: Auth = Depends(current_auth),
     db: Session = Depends(get_db),
 ) -> Response | list[Any]:
-    rows = [entry_out(e) for e in activity_rows(db, auth.user.id, event, from_, to)]
+    rows = [
+        own_entry_out(e, auth.user.id) for e in activity_rows(db, auth.user.id, event, from_, to)
+    ]
     if format == "json":
         return rows
     buf = io.StringIO()
@@ -523,7 +543,7 @@ def export_data(
         "links": [
             link_out(li) for li in db.scalars(select(ShareLink).where(ShareLink.created_by == uid))
         ],
-        "activity": [entry_out(e) for e in activity_rows(db, uid, None, None, None)],
+        "activity": [own_entry_out(e, uid) for e in activity_rows(db, uid, None, None, None)],
     }
     audit.append(db, settings, auth.actor, "data_exported", target_type="user", target_id=uid)
     db.commit()

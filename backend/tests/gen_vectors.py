@@ -33,7 +33,9 @@ def main() -> None:
     rec_auth, rec_kek = dc.derive_recovery(RECOVERY)
     enc = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     sign = ec.generate_private_key(ec.SECP256R1())
-    ef = dc.encrypt_file(b"known answer content", "vector.txt", "text/plain", FILE_ID, VERSION_ID, FILE_KEY)
+    ef = dc.encrypt_file(
+        b"known answer content", "vector.txt", "text/plain", FILE_ID, VERSION_ID, FILE_KEY
+    )
     manifest = dc.manifest(FILE_ID, VERSION_ID, SIGNER_ID, ef.content_ct, ef.meta_ct)
     link_ikm = LINK_SECRET + dc.pbkdf2("link pass", LINK_SALT)
     link_key = dc.hkdf(link_ikm, "amanah/v1/link-key")

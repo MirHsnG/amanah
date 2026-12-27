@@ -167,7 +167,7 @@ def test_link_open_and_download_as_visitor(app, new_client, trio) -> None:  # ty
     assert len(b64u_decode(link_id)) == 16
     visitor = new_client()  # no session, no CSRF cookie
     info = visitor.get(f"/api/public/links/{link_id}/info").json()
-    assert info == {"has_password": False, "link_salt": None}
+    assert info["has_password"] is False and info["kind"] == "link" and info["link_salt"] is None
     o = visitor.post(f"/api/public/links/{link_id}/open", json={"access_token": token})
     assert o.status_code == 200
     data = o.json()

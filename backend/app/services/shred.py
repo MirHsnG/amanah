@@ -51,8 +51,8 @@ def shred_user(db: Session, settings: Settings, user: User, actor: Actor) -> lis
         (Folder, Folder.owner_id),
     ):
         db.execute(delete(model).where(col == uid))
-    # Overwrite the key material before deleting the row, so it is gone even
-    # from a SQLite page that is not reused immediately.
+    # Overwrite the key material before deleting the row; with PRAGMA
+    # secure_delete (app/db.py) the freed pages are zeroed as well.
     empty = {"iv": "", "ct": ""}
     user.priv_enc_by_kek = user.priv_sign_by_kek = user.vault_key_by_kek = empty
     user.priv_enc_by_recovery = user.priv_sign_by_recovery = user.vault_key_by_recovery = empty

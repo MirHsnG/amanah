@@ -92,6 +92,13 @@ def install_error_handlers(app: FastAPI) -> None:
             return JSONResponse(error_body("not_found", "Not found."), status_code=404)
         return JSONResponse(error_body("http_error", str(exc.detail)), status_code=exc.status_code)
 
+    from sqlalchemy.exc import IntegrityError
+
+    @app.exception_handler(IntegrityError)
+    async def _integrity(_: Request, exc: IntegrityError) -> JSONResponse:
+        # e.g. two uploads racing for the same client-chosen id: fail closed, say why.
+        return JSONResponse(error_body("conflict", "That item already exists."), status_code=409)
+
     @app.exception_handler(Exception)
     async def _unexpected(_: Request, exc: Exception) -> JSONResponse:
         # Fail closed (INV-11): log the type for the operator, reveal nothing.

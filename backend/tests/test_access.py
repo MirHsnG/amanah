@@ -38,8 +38,8 @@ def _allowed(db, user_id, action, file_id) -> bool:  # type: ignore[no-untyped-d
 
 EXPECTED = {
     "owner": set(ALL) - {Action.REQUEST_ACCESS, Action.APPROVE},
-    "viewer": {Action.READ_META, Action.DOWNLOAD},
-    "editor": {Action.READ_META, Action.DOWNLOAD, Action.UPLOAD_VERSION},
+    "viewer": {Action.READ_META, Action.DOWNLOAD, Action.REPORT_INTEGRITY},
+    "editor": {Action.READ_META, Action.DOWNLOAD, Action.UPLOAD_VERSION, Action.REPORT_INTEGRITY},
     "stranger": set(),
     "admin": set(),  # INV-10: the admin role grants nothing
 }

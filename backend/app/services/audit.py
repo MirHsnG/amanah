@@ -160,6 +160,9 @@ def _on_transaction_end(session: Session, transaction: Any) -> None:
 def _hold_lock_until_transaction_ends(db: Session) -> None:
     if db.info.get(_LOCK_FLAG):
         return  # this transaction already holds it (several entries in one request)
+    # Lock order is always: SQLite write lock (BEGIN IMMEDIATE, taken by opening
+    # the transaction) first, then the chain lock. Never the other way round.
+    db.connection()
     if not _chain_lock.acquire(timeout=10):
         raise RuntimeError("audit log busy")
     db.info[_LOCK_FLAG] = True

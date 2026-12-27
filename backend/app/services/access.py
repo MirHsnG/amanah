@@ -48,6 +48,7 @@ class Action(StrEnum):
     DELETE_PERMANENT = "delete_permanent"
     REQUEST_ACCESS = "request_access"
     APPROVE = "approve"
+    REPORT_INTEGRITY = "report_integrity"
 
 
 OWNER_ONLY = {
@@ -189,6 +190,22 @@ def require(
         raise NotFound()
 
     if user is None or user.status != "active":
+        raise NotFound()
+
+    if action == Action.REPORT_INTEGRITY:
+        # Anyone who held a key may report a failed check, even if the share
+        # is now used up or the one-time approval was spent by that download.
+        if is_owner or _my_share(db, file, user) is not None:
+            return Grant("reporter")
+        used = db.scalar(
+            select(AccessRequest.id).where(
+                AccessRequest.file_id == file.id,
+                AccessRequest.requester_id == user.id,
+                AccessRequest.status.in_(["approved", "used"]),
+            )
+        )
+        if used is not None:
+            return Grant("reporter")
         raise NotFound()
 
     if action == Action.REQUEST_ACCESS:

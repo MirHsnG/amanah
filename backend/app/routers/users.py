@@ -45,7 +45,7 @@ def lookup(
 def public_keys(
     user_id: str, auth: Auth = Depends(current_auth), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    u = db.get(User, user_id)
-    if u is None:
+    u = db.get(User, user_id) if len(user_id) <= 36 else None
+    if u is None or u.status != "active":
         raise NotFound()
     return _public(u)

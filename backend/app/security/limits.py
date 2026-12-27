@@ -23,7 +23,9 @@ class BodySizeMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path == "/api/public/quick":
             return self.quick_limit
-        if path.startswith(("/api/files", "/api/admin/canaries")):
+        if path in ("/api/files", "/api/admin/canaries") or path.endswith("/versions"):
+            return self.upload_limit
+        if path.endswith("/rotate"):
             return self.upload_limit * 4  # rotation re-sends every version
         return SMALL_BODY
 

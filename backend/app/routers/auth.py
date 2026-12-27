@@ -240,6 +240,7 @@ def login_totp(
     user = db.get(User, ch.user_id) if ch else None
     if ch is None or user is None or user.status != "active":
         raise _signin_failed()
+    limiter.hit("totp", user.id)
     actor = visitor_actor(ctx, user.id)
     if sessions.is_locked(user):
         db.delete(ch)

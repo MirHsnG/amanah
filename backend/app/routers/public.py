@@ -68,8 +68,9 @@ def link_info(
     limiter.hit("link_open_ip", ctx.ip or "-")
     li = db.get(ShareLink, link_id) if len(link_id) <= 32 else None
     if li is None:
-        return {"has_password": False, "link_salt": None}
-    return {"has_password": li.has_password, "link_salt": li.link_salt}
+        # Same shape as a real link: a stable fake salt (SDS 9.7).
+        return {"kind": "link", "has_password": False, "link_salt": _fake_salt(settings, link_id)}
+    return {"kind": li.kind, "has_password": li.has_password, "link_salt": li.link_salt}
 
 
 @router.post("/links/{link_id}/open")

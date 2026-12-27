@@ -18,6 +18,8 @@ LIMITS: dict[str, tuple[int, int]] = {
     "link_open_ip": (30, 60),
     "quick_upload_ip": (5, 3600),
     "user_lookup": (30, 60),
+    "account_verify": (10, 60),
+    "totp": (10, 60),
 }
 
 

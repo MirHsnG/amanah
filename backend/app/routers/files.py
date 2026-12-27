@@ -157,9 +157,11 @@ def details(
     settings: Settings = Depends(get_app_settings),
 ) -> dict[str, Any]:
     f = _file(db, file_id)
-    grant = require(db, auth.user, Action.READ_META, f, settings=settings, actor=auth.actor)
+    try:
+        grant = require(db, auth.user, Action.READ_META, f, settings=settings, actor=auth.actor)
+    finally:
+        db.commit()  # keep a canary alert even when access is denied (FR-ADM-04)
     assert f is not None  # noqa: S101 - require() raised otherwise
-    db.commit()  # persist a canary alert if one fired
     row = fs.file_row(db, f, auth.user, _my_key(db, f, auth.user.id))
     versions = db.scalars(
         select(FileVersion)
@@ -243,6 +245,11 @@ def rename(
     meta_digest = hashlib.sha256(b64u_decode(body.meta_ct)).digest()
     msg = signatures.manifest(f.id, v.id, auth.user.id, b64u_decode(v.content_sha256), meta_digest)
     if not signatures.verify(auth.user.public_sign_key, msg, body.signature):
+        audit.append(
+            db, settings, auth.actor, "bad_signature", target_type="file", target_id=f.id,
+            details={"version_id": v.id, "op": "rename"},
+        )  # fmt: skip
+        db.commit()
         raise AppError("The signature did not verify.", code="bad_signature")
     from app.services.encoding import b64u_encode
 
@@ -309,7 +316,11 @@ def download_blob(
 ) -> StreamingResponse:
     """Ciphertext only. The access check and the download counter share one transaction."""
     f = _file(db, file_id)
-    grant = require(db, auth.user, Action.DOWNLOAD, f, settings=settings, actor=auth.actor)
+    try:
+        grant = require(db, auth.user, Action.DOWNLOAD, f, settings=settings, actor=auth.actor)
+    except NotFound:
+        db.commit()  # keep a canary alert even when access is denied (FR-ADM-04)
+        raise
     v = db.get(FileVersion, version_id) if len(version_id) <= 36 else None
     if v is None or f is None or v.file_id != f.id:
         db.commit()  # keep any canary alert
@@ -337,7 +348,7 @@ def integrity_failure(
 ) -> dict[str, bool]:
     """INV-06: the browser refused a file; record it and warn the owner."""
     f = _file(db, file_id)
-    require(db, auth.user, Action.READ_META, f)
+    require(db, auth.user, Action.REPORT_INTEGRITY, f)
     assert f is not None  # noqa: S101
     audit.append(
         db, settings, auth.actor, "integrity_failure", target_type="file", target_id=f.id,

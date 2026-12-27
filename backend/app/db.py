@@ -22,7 +22,20 @@ def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur.execute("PRAGMA foreign_keys=ON")
     cur.execute("PRAGMA journal_mode=WAL")
     cur.execute("PRAGMA busy_timeout=5000")
+    # Deleted rows are overwritten, so crypto-shredded keys do not linger in
+    # free pages of the database file (FR-PRV-02).
+    cur.execute("PRAGMA secure_delete=ON")
     cur.close()
+    # Let SQLAlchemy's "begin" hook issue the BEGIN itself (pysqlite would
+    # otherwise start transactions lazily and only for writes).
+    dbapi_conn.isolation_level = None
+
+
+def _begin_immediate(conn: Any) -> None:
+    # Every transaction takes SQLite's write lock up front (SDS 11). This makes
+    # check-then-update sequences (download counters, one-time links, TOTP
+    # steps) atomic and orders the write lock before the audit chain lock.
+    conn.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def make_engine(db_path: Path) -> Engine:
@@ -31,6 +44,7 @@ def make_engine(db_path: Path) -> Engine:
         f"sqlite:///{db_path.as_posix()}", connect_args={"check_same_thread": False}
     )
     event.listen(engine, "connect", _sqlite_pragmas)
+    event.listen(engine, "begin", _begin_immediate)
     return engine
 
 
