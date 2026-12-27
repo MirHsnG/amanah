@@ -44,6 +44,9 @@ function QuickShareCard() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [url, setUrl] = useState<string | null>(null)
+  const [cleaned, setCleaned] = useState<string | null>(null)
+  // Only JPEG, PNG and PDF can be cleaned in the browser (FR-FILE-04).
+  const cleanable = file ? CLEANABLE.has(file.type) : false
 
   function pick(f: File | undefined) {
     setError('')
@@ -64,9 +67,13 @@ function QuickShareCard() {
       // Magic bytes decide, not the extension (FR-FILE-03).
       const check = detectType(bytes, file.name)
       if (!check.ok) throw new Error(check.reason ?? 'This file type is not allowed.')
-      if (strip && file.type.startsWith('image/')) {
+      let note: string | null = null
+      if (strip && CLEANABLE.has(file.type)) {
         const res = await stripMetadata(file)
-        if (res.stripped) bytes = res.bytes
+        if (res.stripped) {
+          bytes = res.bytes
+          note = file.type === 'application/pdf' ? 'Author, title and producer removed from the PDF.' : 'Camera details and GPS location removed from the photo.'
+        }
       }
       const res = await createQuickShare(
         bytes,
@@ -76,6 +83,7 @@ function QuickShareCard() {
         createQuick,
       )
       setUrl(res.url)
+      setCleaned(note)
       setFile(null)
     } catch (err) {
       if (err instanceof ApiError && err.status === 413) setError(`Too large: Quick Share allows up to ${formatBytes(QUICK_MAX_BYTES)}.`)
@@ -99,6 +107,11 @@ function QuickShareCard() {
         <div className="space-y-4">
           <p className="text-sm text-body">Your file is encrypted and ready. Anyone with this link can download it until it expires.</p>
           <LinkResult url={url} note="Copy it now: we cannot show it again." />
+          {cleaned && (
+            <p className="flex items-center gap-2 rounded-xl bg-green-50 px-3 py-2 text-xs text-success">
+              <ShieldCheck className="h-4 w-4 shrink-0" /> {cleaned}
+            </p>
+          )}
           <Button variant="outline" className="w-full" onClick={() => setUrl(null)}>
             Share another file
           </Button>
@@ -138,9 +151,16 @@ function QuickShareCard() {
               </select>
             </label>
           </div>
-          <div className="mt-4">
-            <Toggle checked={strip} onChange={setStrip} label="Remove photo metadata" />
-          </div>
+          {file && cleanable && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-white/70 p-3">
+              <Toggle checked={strip} onChange={setStrip} label="Remove hidden metadata" />
+              <p className="mt-1 pl-[3.25rem] text-xs text-muted">
+                {file.type === 'application/pdf'
+                  ? 'Strips the author, title and producer fields before encryption.'
+                  : 'Strips camera details and GPS location before encryption.'}
+              </p>
+            </div>
+          )}
           {error && <p className="mt-3 text-sm text-danger">{error}</p>}
           <Button className="mt-5 w-full" size="lg" icon={<Lock className="h-4 w-4" />} loading={busy} disabled={!file} onClick={() => void share()}>
             Encrypt &amp; Get Link
@@ -156,6 +176,8 @@ function QuickShareCard() {
     </GlassCard>
   )
 }
+
+const CLEANABLE = new Set(['image/jpeg', 'image/png', 'application/pdf'])
 
 function Hero() {
   return (

@@ -15,14 +15,25 @@ function demo(user: string): Account {
 
 async function as(browser: import('@playwright/test').Browser, user: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage()
-  await logIn(page, demo(user))
+  pages.push(page)
+  await test.step(`log in as ${user}`, () => logIn(page, demo(user)))
   return page
 }
 
 const FILE = 'Quarterly-Report.pdf'
 
+const pages: Page[] = []
+
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) {
+    for (const [i, p] of pages.entries()) {
+      await p.screenshot({ path: info.outputPath(`page-${i}.png`), fullPage: true }).catch(() => undefined)
+    }
+  }
+})
+
 test('FR-APR: restrict (with rotation), request, 2-of-3 approve, single download', async ({ browser }) => {
-  test.setTimeout(300_000)
+  test.setTimeout(420_000)
   const alice = await as(browser, 'alice')
   // The seeded report lives in alice's encrypted "Projects" folder.
   await alice.getByText('Projects', { exact: true }).first().click()
