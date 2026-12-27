@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amanah brochure</title>
+<style>
+  @font-face { font-family: Inter; font-weight: 400; src: url(../../frontend/node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2); }
+  @font-face { font-family: Inter; font-weight: 500; src: url(../../frontend/node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2); }
+  @font-face { font-family: Inter; font-weight: 600; src: url(../../frontend/node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2); }
+  @font-face { font-family: Inter; font-weight: 700; src: url(../../frontend/node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2); }
+  @font-face { font-family: Inter; font-weight: 800; src: url(../../frontend/node_modules/@fontsource/inter/files/inter-latin-800-normal.woff2); }
+  :root { --primary: #2F6BFF; --ink: #0B0B0F; --body: #374151; --muted: #6B7280; --bleed: 0mm; }
+  body.print { --bleed: 3mm; }
+  @page { size: calc(297mm + 2 * var(--bleed)) calc(210mm + 2 * var(--bleed)); margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { font-family: Inter, Calibri, sans-serif; color: var(--body); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: calc(297mm + 2 * var(--bleed)); height: calc(210mm + 2 * var(--bleed)); padding: var(--bleed); display: flex; page-break-after: always; break-after: page;
+           background: linear-gradient(180deg, #EEF4FF 0%, #E6E9FF 100%); position: relative; overflow: hidden; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .panel { width: 99mm; height: 210mm; padding: 9mm 8mm; position: relative; display: flex; flex-direction: column; gap: 4mm; }
+  .panel + .panel { border-left: 0.2mm dashed rgba(47,107,255,0.18); }
+  h1 { font-size: 34pt; font-weight: 800; color: var(--ink); letter-spacing: -0.5pt; line-height: 1.05; }
+  h2 { font-size: 18pt; font-weight: 700; color: var(--ink); line-height: 1.15; }
+  h3 { font-size: 11pt; font-weight: 700; color: var(--ink); }
+  p, li { font-size: 9.5pt; line-height: 1.45; }
+  .kicker { display: inline-block; font-size: 8pt; font-weight: 700; color: var(--primary); background: #DCE6FF; border-radius: 99px; padding: 1mm 3mm; align-self: flex-start; }
+  .card { background: rgba(255,255,255,0.9); border: 0.3mm solid rgba(255,255,255,0.7); border-radius: 4mm; padding: 4mm; box-shadow: 0 2mm 6mm rgba(30,60,150,0.08); }
+  .muted { color: var(--muted); font-size: 8.5pt; }
+  .banner { background: #fff; border-radius: 3mm; padding: 2mm; }
+  .banner img { width: 100%; display: block; }
+  .logo { width: 22mm; height: 22mm; }
+  .tag { color: var(--primary); font-size: 13pt; font-weight: 600; }
+  .feature { display: flex; gap: 3mm; align-items: flex-start; }
+  .icon { flex: 0 0 9.5mm; height: 8mm; border-radius: 2.5mm; background: var(--primary); color: #fff; font-weight: 800; font-size: 7.5pt; display: flex; align-items: center; justify-content: center; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; }
+  .shots img { width: 100%; height: 34mm; object-fit: cover; object-position: top left; border-radius: 2mm; border: 0.3mm solid #D1D5DB; display: block; }
+  .shot { width: 100%; border-radius: 2.5mm; border: 0.3mm solid #D1D5DB; display: block; }
+  .flow { display: flex; flex-direction: column; gap: 2mm; }
+  .step { display: flex; align-items: center; gap: 3mm; background: #fff; border-radius: 3mm; padding: 2.5mm 3mm; font-size: 9.5pt; font-weight: 600; color: var(--ink); }
+  .step .n { flex: 0 0 7mm; height: 7mm; border-radius: 99px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 9pt; }
+  .arrow { text-align: center; color: var(--primary); font-size: 10pt; line-height: 1; }
+  .stat { display: flex; align-items: baseline; gap: 2mm; }
+  .stat b { font-size: 18pt; color: var(--primary); font-weight: 800; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+  td { padding: 1.2mm 1mm; border-bottom: 0.2mm solid #E5E7EB; vertical-align: top; }
+  td:first-child { font-weight: 700; color: var(--ink); white-space: nowrap; padding-right: 2mm; }
+  .qr { width: 26mm; height: 26mm; background: #fff; padding: 1.5mm; border-radius: 2mm; }
+  .stack { display: flex; flex-wrap: wrap; gap: 1.5mm; }
+  .stack span { background: #fff; border-radius: 99px; padding: 1mm 2.5mm; font-size: 8pt; font-weight: 600; color: var(--ink); }
+  .dark { background: #0B0B0F; color: #E5E7EB; }
+  .dark h2, .dark h3 { color: #fff; }
+  .center { text-align: center; align-items: center; }
+  .spacer { flex: 1; }
+</style>
+</head>
+<body class="__MODE__">
+
+<!-- OUTSIDE: inside flap (left) | back cover (middle) | front cover (right) -->
+<section class="sheet">
+  <div class="panel">
+    <span class="kicker">Why Amanah?</span>
+    <h2>Cloud storage usually holds the keys to your files.</h2>
+    <p>When a provider encrypts files with keys it controls, a breach, an insider or a mistake can expose them. Three real cases shaped Amanah:</p>
+    <div class="card"><h3>Dropbox, 2012</h3><p>About 68 million email addresses and password hashes leaked. <b>Lesson:</b> credential security matters.</p></div>
+    <div class="card"><h3>MEGA, 2022</h3><p>ETH Zurich researchers showed attacks on a deployed end-to-end design. <b>Lesson:</b> E2EE must be implemented correctly.</p></div>
+    <div class="card"><h3>Firefox Send, 2020</h3><p>Suspended after abuse for malware and phishing, later shut down. <b>Lesson:</b> encrypted sharing still carries abuse risk.</p></div>
+    <div class="spacer"></div>
+    <p class="muted">Sources: Dropbox (2016), Backendal et al., IEEE S&amp;P 2023; Mozilla (2020). Full references in the project report.</p>
+  </div>
+
+  <div class="panel center">
+    <span class="kicker">The team</span>
+    <h2>Hasan Anser</h2><p>422023</p>
+    <h2>Muhammad Abdullah Masood</h2><p>404593</p>
+    <div class="card" style="margin-top:4mm"><p><b>Submitted to</b><br>Dr. Muhammad Ashraf</p><p style="margin-top:2mm"><b>CS-484 Information Security</b><br>2K23-BESE-14, section AB · Fall 2026</p></div>
+    <div class="spacer"></div>
+    <img class="qr" src="__QR_REPO__" alt="QR code to the GitHub repository">
+    <p class="muted">Source code: github.com/MirHsnG/amanah</p>
+    <p class="muted">__VIDEO_LINE__</p>
+  </div>
+
+  <div class="panel">
+    <div class="banner"><img src="../../docs/assets/seecs-banner.png" alt="NUST SEECS"></div>
+    <div class="spacer"></div>
+    <img class="logo" src="../../deliverables/figures/logo.png" alt="">
+    <h1>Amanah</h1>
+    <p class="tag">Your files, held in trust.</p>
+    <h2 style="font-weight:600">Zero-Knowledge Secure File Sharing</h2>
+    <div class="spacer"></div>
+    <p class="muted">CS-484 Information Security · NUST SEECS</p>
+  </div>
+</section>
+
+<!-- INSIDE: solution | key features | security results -->
+<section class="sheet">
+  <div class="panel">
+    <span class="kicker">The solution</span>
+    <h2>Encrypted in your browser. Stored as noise. Opened only by who you choose.</h2>
+    <div class="flow">
+      <div class="step"><span class="n">1</span>Your file gets its own AES-256 key</div><div class="arrow">↓</div>
+      <div class="step"><span class="n">2</span>Encrypted and signed in your browser</div><div class="arrow">↓</div>
+      <div class="step"><span class="n">3</span>The server stores only ciphertext</div><div class="arrow">↓</div>
+      <div class="step"><span class="n">4</span>The key is locked for the recipient only</div><div class="arrow">↓</div>
+      <div class="step"><span class="n">5</span>Their browser verifies and decrypts</div>
+    </div>
+    <p>The server never receives your password or any key that decrypts your files. It stores a login key only as an Argon2id hash, and two-factor login is still required.</p>
+  </div>
+
+  <div class="panel">
+    <span class="kicker">Key features</span>
+    <div class="feature"><span class="icon">E2E</span><p><b>End-to-end encryption</b><br>AES-256-GCM per file, keys wrapped with RSA-OAEP.</p></div>
+    <div class="feature"><span class="icon">✓</span><p><b>Signed uploads, verified senders</b><br>ECDSA signatures checked before a file opens.</p></div>
+    <div class="feature"><span class="icon">2FA</span><p><b>Mandatory two-factor login</b><br>No account works without a TOTP app.</p></div>
+    <div class="feature"><span class="icon">⏱</span><p><b>Expiring, revocable links</b><br>Expiry, download limits, one-time, password.</p></div>
+    <div class="feature"><span class="icon">#</span><p><b>Tamper-evident audit log</b><br>An HMAC chain detects edited or deleted entries.</p></div>
+    <div class="feature"><span class="icon">GDPR</span><p><b>Privacy controls</b><br>Export your data; deletion destroys the keys.</p></div>
+    <div class="shots">
+      <img src="../../deliverables/figures/my-files.png" alt="My Files screen">
+      <img src="../../deliverables/figures/share-modal.png" alt="Share dialog with fingerprint check">
+    </div>
+    <p class="muted">My Files and the share dialog with the fingerprint check (synthetic demo data).</p>
+  </div>
+
+  <div class="panel">
+    <span class="kicker">Security results</span>
+    <div class="stat"><b>__ATTACKS__</b><p>simulated attacks blocked or detected</p></div>
+    <div class="stat"><b>__BACKEND__</b><p>backend tests · __COVERAGE__ line coverage</p></div>
+    <div class="stat"><b>__FRONTEND__ + __E2E__</b><p>browser unit and end-to-end tests</p></div>
+    <div class="card">
+      <h3>The algorithms, in plain English</h3>
+      <table>
+        <tr><td>AES-256-GCM</td><td>encrypts a file and detects any change</td></tr>
+        <tr><td>RSA-OAEP</td><td>locks a file key for one recipient</td></tr>
+        <tr><td>ECDSA</td><td>signs uploads so the sender can be checked</td></tr>
+        <tr><td>PBKDF2 + HKDF</td><td>turns a password into two separate keys</td></tr>
+        <tr><td>Argon2id</td><td>hardens the login hash on the server</td></tr>
+        <tr><td>Shamir 2-of-3</td><td>restricted files need two approvers</td></tr>
+      </table>
+    </div>
+    <h3>Built with</h3>
+    <div class="stack"><span>React</span><span>TypeScript</span><span>Web Crypto API</span><span>FastAPI</span><span>SQLite</span><span>Playwright</span></div>
+    <div class="spacer"></div>
+    <p class="muted"><b>Limits:</b> a fully malicious server could serve modified JavaScript; file-type checks are hygiene, not malware protection; fingerprint checks depend on users.</p>
+  </div>
+</section>
+</body>
+</html>
