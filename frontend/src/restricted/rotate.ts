@@ -21,6 +21,7 @@ import { hood } from '../hood/logger'
 import type { FileDetails, PublicKeys } from '../api/files'
 import type { RotateBlob, RotateMeta } from '../api/restricted'
 import type { PinStore } from '../files/pins'
+import { checkVersionSignature, REASON_TEXT } from '../files/download'
 import { recipientFingerprint } from '../sharing/people'
 import { splitForApprovers } from './shares'
 
@@ -29,7 +30,7 @@ export interface RotateDeps {
   getBlob(fileId: string, versionId: string): Promise<Uint8Array<ArrayBuffer>>
   getPublicKeys(userId: string): Promise<PublicKeys>
   rotate(fileId: string, meta: RotateMeta, blobs: RotateBlob[]): Promise<{ ok: boolean; key_epoch: number }>
-  pins?: PinStore
+  pins: PinStore
 }
 
 export interface RotateInput {
@@ -46,14 +47,18 @@ interface Approver {
   x: number
 }
 
-async function wrapFor(deps: RotateDeps, userId: string, fileKey: Uint8Array): Promise<string> {
+/** Fetch someone's public keys and refuse if they differ from the pinned ones. */
+async function pinnedKeys(deps: RotateDeps, userId: string): Promise<PublicKeys> {
   const pk = await deps.getPublicKeys(userId)
   if (pk.id !== userId) throw new Error('The server returned keys for the wrong person.')
-  if (deps.pins) {
-    // A swapped key must not silently receive the new file key.
-    const fp = await recipientFingerprint(pk)
-    if (deps.pins.check(userId, fp) === 'changed') throw new Error(`${pk.name}'s keys changed since you verified them. Remove them or verify again.`)
-  }
+  // A swapped key must not silently receive the new file key or a share of it.
+  const fp = await recipientFingerprint(pk)
+  if (deps.pins.check(userId, fp) === 'changed') throw new Error(`${pk.name}'s keys changed since you verified them. Rotation stopped; remove them or verify again.`)
+  return pk
+}
+
+async function wrapFor(deps: RotateDeps, userId: string, fileKey: Uint8Array): Promise<string> {
+  const pk = await pinnedKeys(deps, userId)
   const pub = await importPublicEnc(b64uDecode(pk.public_enc_key))
   return b64uEncode(await wrapKey(pub, fileKey))
 }
@@ -71,6 +76,9 @@ export async function buildRotation(input: RotateInput, deps: RotateDeps): Promi
     const blobs: RotateBlob[] = []
     for (const v of file.versions) {
       const ct = await deps.getBlob(file.id, v.id)
+      // Never re-sign under my name a version whose current signature fails.
+      const check = await checkVersionSignature(file.id, v, ct, deps)
+      if (!check.ok) throw new Error(`Rotation stopped: version ${v.version_no} failed verification. ${REASON_TEXT[check.reason]}`)
       const plain = await decryptContent(oldKey, b64uDecode(v.content_iv), ct, file.id, v.id)
       const meta = await decryptMeta(oldKey, b64uDecode(v.meta_iv), b64uDecode(v.meta_ct), file.id, v.id)
       // Same file and version ids in the AAD, new key and new IVs.
@@ -102,7 +110,7 @@ export async function buildRotation(input: RotateInput, deps: RotateDeps): Promi
     if (restricted) {
       // The approvers' old shares rebuild the OLD key, so they get a new split.
       const approvers = ((file.approvers ?? []) as Approver[]).slice().sort((a, b) => a.x - b.x)
-      const pks = await Promise.all(approvers.map((a) => deps.getPublicKeys(a.user.id)))
+      const pks = await Promise.all(approvers.map((a) => pinnedKeys(deps, a.user.id)))
       meta.approver_shares = await splitForApprovers(newKey, pks)
     }
     return { meta, blobs }

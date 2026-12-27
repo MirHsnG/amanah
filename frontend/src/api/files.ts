@@ -36,7 +36,7 @@ export interface ShareInfo {
   max_downloads: number | null
   downloads: number
   allow_reshare: boolean
-  granted_by: string
+  granted_by: UserRef | null
 }
 
 export interface FileRow {
@@ -113,6 +113,8 @@ export interface UploadMeta {
 
 export interface VersionMeta {
   version_id: string
+  /** The file's current key epoch; a mismatch is refused with 409 stale_epoch. */
+  key_epoch: number
   content_iv: string
   meta_iv: string
   meta_ct: string
@@ -140,7 +142,7 @@ export const uploadVersion = (id: string, meta: VersionMeta, blob: Uint8Array<Ar
   apiJson<FileVersion>(`${f(id)}/versions`, { form: multipart(meta, blob) })
 export const moveFile = (id: string, folderId: string | null) =>
   apiJson<unknown>(f(id), { method: 'PATCH', body: { folder_id: folderId } })
-export const renameFile = (id: string, body: { meta_iv: string; meta_ct: string; signature: string }) =>
+export const renameFile = (id: string, body: { meta_iv: string; meta_ct: string; signature: string; key_epoch: number }) =>
   apiJson<FileVersion>(`${f(id)}/meta`, { method: 'PUT', body })
 export async function getBlob(id: string, versionId: string): Promise<Uint8Array<ArrayBuffer>> {
   const blob = await apiBlob(`${f(id)}/versions/${encodeURIComponent(versionId)}/blob`)

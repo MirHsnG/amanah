@@ -6,6 +6,8 @@ export interface IntegrityProblem {
   fileName: string
   reason: string
   message: string
+  /** False when the failure is not evidence of tampering and was not reported. */
+  reported?: boolean
 }
 
 /** Red modal for INV-06: a file that fails verification is never saved. */
@@ -19,7 +21,7 @@ export function IntegrityModal({ problem, onClose }: { problem: IntegrityProblem
             <p className="font-medium text-ink">{problem.fileName}</p>
             <p className="text-body">{problem.message}</p>
             <p className="text-xs text-muted">
-              Reason code: <span className="font-mono">{problem.reason}</span>. Nothing was saved. The event was reported to the owner and the audit log.
+              Reason code: <span className="font-mono">{problem.reason}</span>. Nothing was saved.{problem.reported === false ? '' : ' The event was reported to the owner and the audit log.'}
             </p>
           </div>
         </div>

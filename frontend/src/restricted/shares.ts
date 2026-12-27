@@ -6,7 +6,6 @@
 import {
   b64uDecode,
   b64uEncode,
-  buf,
   CryptoError,
   decodeShare,
   encodeShare,
@@ -14,22 +13,11 @@ import {
   shamirCombine,
   shamirSplit,
   unwrapKey,
+  unwrapShare,
+  wrapShare,
 } from '../crypto'
 import { hood } from '../hood/logger'
 import type { ApproverShare } from '../api/restricted'
-
-/** Shares are 33 bytes, so wrapKey (which insists on a 32-byte file key) cannot carry them. */
-export async function wrapShareBytes(publicEnc: CryptoKey, share: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, publicEnc, buf(share)))
-}
-
-export async function unwrapShareBytes(privEnc: CryptoKey, wrapped: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-  try {
-    return new Uint8Array(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, privEnc, buf(wrapped)))
-  } catch {
-    throw new CryptoError('unwrap_failed')
-  }
-}
 
 export interface ApproverKey {
   id: string
@@ -45,7 +33,7 @@ export async function splitForApprovers(fileKey: Uint8Array, approvers: Approver
     for (let i = 0; i < 3; i++) {
       const pub = await importPublicEnc(b64uDecode(approvers[i].public_enc_key))
       const bytes = encodeShare(shares[i])
-      out.push({ user_id: approvers[i].id, x: shares[i].x, wrapped_share: b64uEncode(await wrapShareBytes(pub, bytes)) })
+      out.push({ user_id: approvers[i].id, x: shares[i].x, wrapped_share: b64uEncode(await wrapShare(pub, bytes)) })
       bytes.fill(0)
     }
     hood.step('Wrapped each Shamir share for its approver', 'RSA-OAEP, one share per approver')
@@ -57,11 +45,11 @@ export async function splitForApprovers(fileKey: Uint8Array, approvers: Approver
 
 /** Approver side: open my share and re-wrap the same bytes for the requester. */
 export async function rewrapShare(privEnc: CryptoKey, wrappedShare: string, requesterPublicEnc: string): Promise<string> {
-  const bytes = await unwrapShareBytes(privEnc, b64uDecode(wrappedShare))
+  const bytes = await unwrapShare(privEnc, b64uDecode(wrappedShare))
   try {
     decodeShare(bytes) // sanity check: a malformed share is refused, not forwarded
     const pub = await importPublicEnc(b64uDecode(requesterPublicEnc))
-    const out = b64uEncode(await wrapShareBytes(pub, bytes))
+    const out = b64uEncode(await wrapShare(pub, bytes))
     hood.step('Re-wrapped my key share for the requester', 'share opened and re-encrypted in this browser only')
     return out
   } finally {
@@ -74,7 +62,13 @@ export async function combineGrantShares(privEnc: CryptoKey, shares: { x: number
   if (shares.length < 2) throw new CryptoError('not_enough_shares')
   const decoded = []
   for (const s of shares.slice(0, 2)) {
-    const share = decodeShare(await unwrapShareBytes(privEnc, b64uDecode(s.rewrapped_share)))
+    const raw = await unwrapShare(privEnc, b64uDecode(s.rewrapped_share))
+    let share
+    try {
+      share = decodeShare(raw)
+    } finally {
+      raw.fill(0) // decodeShare copied y; the raw bytes are no longer needed
+    }
     // The x inside the ciphertext must match the label the server sent.
     if (share.x !== s.x) throw new CryptoError('bad_shares')
     decoded.push(share)

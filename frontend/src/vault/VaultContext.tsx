@@ -26,7 +26,8 @@ export interface VaultState {
 
 export interface VaultApi extends VaultState {
   unlockWithPassword(password: string): Promise<void>
-  setUnlocked(user: User, vault: Vault, kek: CryptoKey): Promise<void>
+  /** freshSession: a new sign-in (Login, Recover, Signup); always drops cached queries. */
+  setUnlocked(user: User, vault: Vault, kek: CryptoKey, opts?: { freshSession?: boolean }): Promise<void>
   lock(): void
   logout(notice?: string): Promise<void>
   refreshUser(): Promise<void>
@@ -82,10 +83,19 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     hood.step('Vault locked', 'private keys dropped from memory; session kept')
   }, [])
 
-  const setUnlocked = useCallback(async (user: User, vault: Vault, kek: CryptoKey) => {
-    const { keys, fingerprint } = await openVault(kek, vault)
-    setState({ status: 'unlocked', user, vault, keys, fingerprint, notice: null })
-  }, [])
+  // Last user whose data may be in the query cache.
+  const lastUserId = useRef<string | null>(null)
+
+  const setUnlocked = useCallback(
+    async (user: User, vault: Vault, kek: CryptoKey, opts: { freshSession?: boolean } = {}) => {
+      // Never show one account's cached files or approvals to another (M3).
+      if (opts.freshSession || (lastUserId.current !== null && lastUserId.current !== user.id)) queryClient.clear()
+      lastUserId.current = user.id
+      const { keys, fingerprint } = await openVault(kek, vault)
+      setState({ status: 'unlocked', user, vault, keys, fingerprint, notice: null })
+    },
+    [queryClient],
+  )
 
   const unlockWithPassword = useCallback(
     async (password: string) => {
@@ -109,6 +119,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       } catch {
         // Already signed out on the server: still clear locally.
       }
+      // The under-the-hood log may name files and people from this session.
+      hood.clear()
       hood.step('Signed out', 'session cookie cleared, keys dropped')
       toAnonymous(notice ?? null)
     },

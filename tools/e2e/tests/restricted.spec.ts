@@ -33,7 +33,7 @@ test('FR-APR: restrict (with rotation), request, 2-of-3 approve, single download
   for (const [i, who] of ['carol', 'mallory', 'victim'].entries()) {
     await alice.getByLabel(`Approver ${i + 1}`).fill(`${who}@amanah.test`)
     await alice.getByRole('button', { name: 'Find' }).nth(i).click()
-    await alice.getByText('I verified this').nth(0).click()
+    await alice.getByText('I verified this').nth(i).click()
   }
   await alice.getByRole('button', { name: 'Save' }).click()
   // Bob still holds the key, so the server demands a rotation first (D-16, SDS 5.9).
@@ -56,6 +56,9 @@ test('FR-APR: restrict (with rotation), request, 2-of-3 approve, single download
     await p.getByRole('link', { name: 'Approvals', exact: true }).click()
     await expect(p.getByText('Need the Q3 numbers for the audit <b>now</b>')).toBeVisible() // shown as text (INV-14)
     await p.getByRole('button', { name: 'Approve' }).first().click()
+    // The approver checks the requester's key fingerprint before re-wrapping (FR-APR-04).
+    await p.getByText('I verified it').first().click()
+    await p.getByRole('button', { name: 'Confirm approval' }).click()
     await expect(p.getByRole('button', { name: 'Approve' })).toHaveCount(0)
   }
 

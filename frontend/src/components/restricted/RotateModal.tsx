@@ -45,7 +45,7 @@ export function RotateModal({ file, name, onClose, onDone }: RotateModalProps) {
     if (!file || !keys || !user) return
     setBusy(true)
     try {
-      await rotateFileKey({ fileId: file.id, me: user.id, keep: [...keep], keys }, rotateDeps)
+      await rotateFileKey({ fileId: file.id, me: user.id, keep: [...keep], keys }, rotateDeps(user.id))
       toast('File key rotated. Old keys and all links no longer work.', 'success')
       void qc.invalidateQueries({ queryKey: ['files'] })
       void qc.invalidateQueries({ queryKey: ['file', file.id] })

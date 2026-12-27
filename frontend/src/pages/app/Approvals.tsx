@@ -5,15 +5,17 @@
  */
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckSquare, Download, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckSquare, Download, Send, ShieldCheck, X } from 'lucide-react'
 import { Button, EmptyState, GlassCard, Input, Pill, Spinner, useToast, type PillTone } from '../../components'
 import * as api from '../../api/restricted'
-import type { AccessRequest, Box, RequestStatus } from '../../api/restricted'
+import type { AccessRequest, AccessRequestDetail, Box, RequestStatus } from '../../api/restricted'
 import { errorText } from '../../api/client'
 import { useVault } from '../../vault/useVault'
-import { rewrapShare } from '../../restricted/shares'
-import { openGrant } from '../../restricted/grant'
+import { approveAllowed, approveWithPinCheck, checkRequester, type RequesterCheck } from '../../restricted/approve'
+import { GrantIntegrityError, openGrant } from '../../restricted/grant'
 import { grantDeps } from '../../restricted/deps'
+import { pinsFor } from '../../files/pins'
+import { IntegrityModal, type IntegrityProblem } from '../../components/files/IntegrityModal'
 import { downloadBlob } from '../../lib/download'
 import { cn } from '../../lib/cn'
 import { formatDate } from '../../lib/format'
@@ -70,22 +72,39 @@ export default function Approvals() {
 }
 
 function RequestRow({ req, box }: { req: AccessRequest; box: Box }) {
-  const { keys } = useVault()
+  const { keys, user } = useVault()
   const toast = useToast()
   const qc = useQueryClient()
-  const [busy, setBusy] = useState<'approve' | 'deny' | 'download' | null>(null)
+  const [busy, setBusy] = useState<'review' | 'approve' | 'deny' | 'download' | null>(null)
+  // Requester key check shown before approving (FR-APR-04).
+  const [review, setReview] = useState<{ detail: AccessRequestDetail; check: RequesterCheck } | null>(null)
+  const [verified, setVerified] = useState(false)
+  const [problem, setProblem] = useState<IntegrityProblem | null>(null)
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['approvals'] })
 
-  async function approve() {
-    if (!keys) return
-    setBusy('approve')
+  async function startApprove() {
+    if (!user) return
+    setBusy('review')
     try {
       const detail = await api.getRequest(req.id)
-      if (!detail.my_share || !detail.requester_public_enc_key) throw new Error('You no longer hold a share for this file.')
-      const rewrapped = await rewrapShare(keys.privEnc, detail.my_share.wrapped_share, detail.requester_public_enc_key)
-      await api.approveRequest(req.id, rewrapped)
+      if (!detail.my_share) throw new Error('You no longer hold a share for this file.')
+      setVerified(false)
+      setReview({ detail, check: await checkRequester(detail, pinsFor(user.id)) })
+    } catch (err) {
+      toast(errorText(err), 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function approve() {
+    if (!keys || !user || !review) return
+    setBusy('approve')
+    try {
+      await approveWithPinCheck(review.detail, keys.privEnc, verified, { approve: api.approveRequest, pins: pinsFor(user.id) })
       toast('Approved. Your share was re-wrapped for the requester.', 'success')
+      setReview(null)
       refresh()
     } catch (err) {
       toast(errorText(err), 'error')
@@ -99,6 +118,7 @@ function RequestRow({ req, box }: { req: AccessRequest; box: Box }) {
     try {
       await api.denyRequest(req.id)
       toast('Denied', 'success')
+      setReview(null)
       refresh()
     } catch (err) {
       toast(errorText(err), 'error')
@@ -108,19 +128,23 @@ function RequestRow({ req, box }: { req: AccessRequest; box: Box }) {
   }
 
   async function downloadOnce() {
-    if (!keys) return
+    if (!keys || !user) return
     setBusy('download')
     try {
-      const { bytes, meta, signer } = await openGrant(req.id, keys.privEnc, grantDeps)
+      const { bytes, meta, signer } = await openGrant(req.id, keys.privEnc, grantDeps(user.id))
       downloadBlob(new Blob([bytes], { type: meta.type || 'application/octet-stream' }), meta.name)
       toast(`Verified and decrypted. Signed by ${signer}.`, 'success')
       refresh()
     } catch (err) {
-      toast(errorText(err), 'error')
+      if (err instanceof GrantIntegrityError) setProblem({ fileName: `File ${req.file_id.slice(0, 8)}`, reason: err.reason, message: err.message, reported: err.reported })
+      else toast(errorText(err), 'error')
     } finally {
       setBusy(null)
     }
   }
+
+  const pin = review?.check.pin
+  const keyBlocked = pin === 'changed'
 
   return (
     <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
@@ -134,15 +158,51 @@ function RequestRow({ req, box }: { req: AccessRequest; box: Box }) {
           File <span className="font-mono">{req.file_id.slice(0, 8)}</span> · {formatDate(req.created_at)} · {req.approvals}/2 approvals, {req.denials} denials
           {req.grant_expires_at && req.status === 'approved' ? ` · download before ${formatDate(req.grant_expires_at)}` : ''}
         </p>
+        {review && (
+          <div className={cn('space-y-2 rounded-xl border p-3 text-sm', keyBlocked ? 'border-danger bg-red-50' : 'border-slate-200 bg-white')}>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted">Requester key fingerprint</p>
+            <p className="break-words font-mono text-ink">{review.check.fingerprint}</p>
+            {keyBlocked ? (
+              <p className="flex items-start gap-2 text-danger">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                {req.requester.name}&apos;s keys changed since you last verified them. Approval is blocked. Ask them to confirm their fingerprint in
+                person.
+              </p>
+            ) : pin === 'match' ? (
+              <Pill tone="green">
+                <ShieldCheck className="h-3.5 w-3.5" /> Verified before
+              </Pill>
+            ) : (
+              <>
+                <p className="text-body">Check this matches what {req.requester.name} sees in their Security Center. Your share goes to this key.</p>
+                <label className="flex items-center gap-2 text-ink">
+                  <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />I verified it
+                </label>
+              </>
+            )}
+          </div>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <Pill tone={TONE[req.status]}>{req.status}</Pill>
         {req.my_vote && <Pill tone="gray">you: {req.my_vote}</Pill>}
         {box === 'waiting' && req.status === 'pending' && !req.my_vote && (
           <>
-            <Button size="sm" icon={<Check className="h-4 w-4" />} loading={busy === 'approve'} disabled={!!busy} onClick={() => void approve()}>
-              Approve
-            </Button>
+            {review ? (
+              <Button
+                size="sm"
+                icon={<Check className="h-4 w-4" />}
+                loading={busy === 'approve'}
+                disabled={!!busy || !approveAllowed(review.check.pin, verified)}
+                onClick={() => void approve()}
+              >
+                Confirm approval
+              </Button>
+            ) : (
+              <Button size="sm" icon={<Check className="h-4 w-4" />} loading={busy === 'review'} disabled={!!busy} onClick={() => void startApprove()}>
+                Approve
+              </Button>
+            )}
             <Button size="sm" variant="outline" icon={<X className="h-4 w-4" />} loading={busy === 'deny'} disabled={!!busy} onClick={() => void deny()}>
               Deny
             </Button>
@@ -154,6 +214,7 @@ function RequestRow({ req, box }: { req: AccessRequest; box: Box }) {
           </Button>
         )}
       </div>
+      <IntegrityModal problem={problem} onClose={() => setProblem(null)} />
     </li>
   )
 }

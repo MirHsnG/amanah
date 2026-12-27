@@ -43,8 +43,12 @@ export default function SharedWithMe() {
   const search = ui.query.trim().toLowerCase()
   const visible = rows.filter((r) => !search || metaName(metaOf(r.current_version)).toLowerCase().includes(search))
 
+  const [confirmVerify, setConfirmVerify] = useState<FileRow | null>(null)
+
   async function run(row: FileRow, save: boolean) {
     const vid = row.current_version.id
+    // Already verified this session: no second fetch (each fetch counts as a download).
+    if (!save && verified[vid] === 'verified') return
     setVerified((v) => ({ ...v, [vid]: 'running' }))
     const res = await ui.download(row, undefined, { save, quiet: !save })
     setVerified((v) => ({ ...v, [vid]: res?.ok ? 'verified' : 'failed' }))
@@ -52,10 +56,17 @@ export default function SharedWithMe() {
     if (save) void qc.invalidateQueries({ queryKey: ['files', 'shared'] })
   }
 
+  /** With a download limit, verifying uses up one download: ask first (FR-SHR-04). */
+  function verifyFor(row: FileRow) {
+    if (verified[row.current_version.id] === 'verified') return
+    if (row.share && row.share.max_downloads !== null) setConfirmVerify(row)
+    else void run(row, false)
+  }
+
   function menu(row: FileRow, name: string): MenuItem[] {
     const items: MenuItem[] = [
       { label: 'Download', icon: Download, onSelect: () => void run(row, true) },
-      { label: 'Verify sender', icon: ShieldCheck, onSelect: () => void run(row, false) },
+      { label: 'Verify sender', icon: ShieldCheck, onSelect: () => verifyFor(row) },
       { label: 'Details', icon: Info, onSelect: () => setDetailsId(row.id) },
     ]
     if (row.share?.allow_reshare && row.classification !== 'restricted') items.push({ label: 'Share', icon: Share2, onSelect: () => setSharing({ row, name }) })
@@ -70,7 +81,7 @@ export default function SharedWithMe() {
     if (s === 'verified') return <VerifiedBadge state="verified" />
     if (s === 'failed') return <Pill tone="red">Check failed</Pill>
     return (
-      <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={(e) => (e.stopPropagation(), void run(row, false))}>
+      <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={(e) => (e.stopPropagation(), verifyFor(row))}>
         Verify
       </button>
     )
@@ -125,6 +136,22 @@ export default function SharedWithMe() {
       </GlassCard>
       <DetailsDrawer fileId={detailsId} onClose={() => setDetailsId(null)} />
       <ShareModal row={sharing?.row ?? null} name={sharing?.name ?? ''} onClose={() => setSharing(null)} />
+      <ConfirmModal
+        open={confirmVerify !== null}
+        title="Verify the sender?"
+        confirm="Verify"
+        onConfirm={async () => {
+          if (!confirmVerify) return
+          await run(confirmVerify, false)
+          void qc.invalidateQueries({ queryKey: ['files', 'shared'] })
+        }}
+        onClose={() => setConfirmVerify(null)}
+      >
+        <p>
+          Verifying downloads the encrypted file and counts as one of your{' '}
+          {confirmVerify?.share?.max_downloads != null ? Math.max(0, confirmVerify.share.max_downloads - confirmVerify.share.downloads) : 0} remaining downloads.
+        </p>
+      </ConfirmModal>
       <ConfirmModal
         open={removing !== null}
         title="Remove from your list?"

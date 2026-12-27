@@ -5,7 +5,7 @@ import { Button, GlassCard, Input, Stepper, useToast } from '../../components'
 import { BackupCodesView, CodeField, ErrorNote, RecoveryKeyView, TotpQr } from '../../components/auth/Secrets'
 import { NewPasswordFields, useStrength } from '../../components/auth/PasswordFields'
 import * as authApi from '../../api/auth'
-import { errorText, netStep } from '../../api/client'
+import { ApiError, errorText, netStep } from '../../api/client'
 import type { RegisterBody, User, Vault } from '../../api/types'
 import { b64uEncode, deriveFromPassword, deriveFromRecovery, encryptPrivate, exportPkcs8, exportPublic, formatRecoveryKey, generateUserKeys, newRecoveryKey, newSalt, PBKDF2_ITERATIONS, type RawPrivate } from '../../crypto'
 import { passwordOk } from '../../lib/password'
@@ -65,6 +65,7 @@ export default function Signup() {
   const [otpUri, setOtpUri] = useState<string | null>(null)
   const [code, setCode] = useState('')
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null)
+  const [emailTaken, setEmailTaken] = useState(false)
   const pending = useRef<{ body: RegisterBody; kek: CryptoKey } | null>(null)
   const done = useRef<{ user: User; vault: Vault } | null>(null)
   const strength = useStrength(password, [name, email])
@@ -104,9 +105,20 @@ export default function Signup() {
       setStep(3)
     } catch (err) {
       setError(errorText(err))
+      if (err instanceof ApiError && err.code === 'email_taken') setEmailTaken(true)
     } finally {
       setBusy(false)
     }
+  }
+
+  /** Email taken: go back to the form. The generated keys are discarded and made fresh on resubmit. */
+  function backToAccount() {
+    pending.current = null
+    setRecovery(null)
+    setSaved(false)
+    setEmailTaken(false)
+    setError(null)
+    setStep(0)
   }
 
   async function submitCode(e: FormEvent) {
@@ -129,7 +141,7 @@ export default function Signup() {
     if (!done.current || !pending.current) return
     setBusy(true)
     try {
-      await vault.setUnlocked(done.current.user, done.current.vault, pending.current.kek)
+      await vault.setUnlocked(done.current.user, done.current.vault, pending.current.kek, { freshSession: true })
       pending.current = null
       toast(`Welcome to Amanah, ${done.current.user.name}`, 'success')
       navigate('/app')
@@ -147,6 +159,11 @@ export default function Signup() {
         <h1 className="text-2xl">Create your account</h1>
         <Stepper steps={STEPS} current={step} />
         <ErrorNote message={error} />
+        {emailTaken && step === 2 && (
+          <Button variant="outline" onClick={backToAccount}>
+            Back
+          </Button>
+        )}
 
         {step === 0 && (
           <form onSubmit={submitAccount} className="space-y-4">

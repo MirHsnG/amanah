@@ -16,6 +16,7 @@ import {
 } from '../../crypto'
 import { manifestFromHashes, renameManifest } from '../manifest'
 import { createPinStore } from '../pins'
+import { ApiError } from '../../api/client'
 import { uploadNewFile, type UploadDeps } from '../upload'
 import { fetchVerified, clearKeyCache, type DownloadDeps } from '../download'
 import type { FileRow, FileVersion, PublicKeys, UploadMeta } from '../../api/files'
@@ -86,6 +87,7 @@ describe('upload and verified download', () => {
         return row
       },
       uploadVersion: () => Promise.reject(new Error('unused')),
+      getFile: () => Promise.reject(new Error('unused')),
     }
     const download: DownloadDeps = {
       getBlob: async (_f, vid) => blobs.get(vid)!.slice(),
@@ -139,6 +141,21 @@ describe('upload and verified download', () => {
     const res = await fetchVerified(row.id, row.my_wrapped_key, row.current_version, alice, srv.download)
     expect(res.ok).toBe(false)
     if (!res.ok) expect(res.reason).toBe('key_changed')
+  })
+
+  it('FR-FILE-07: a deleted signer blocks the download without an integrity report', async () => {
+    clearKeyCache()
+    const srv = fakeServer({ [aliceId]: alice })
+    const row = await uploadNewFile(new File(['hi'], 'a.txt', { type: 'text/plain' }), alice, aliceId, { folderId: null, classification: 'internal', stripMeta: false }, srv.upload)
+    const deps = { ...srv.download, getPublicKeys: () => Promise.reject(new ApiError(404, 'not_found', 'Not found')) }
+    const res = await fetchVerified(row.id, row.my_wrapped_key, row.current_version, alice, deps)
+    expect(res.ok).toBe(false)
+    if (!res.ok) {
+      expect(res.reason).toBe('signer_deleted')
+      expect(res.message).toMatch(/account was deleted/)
+      expect(res.reported).toBe(false)
+    }
+    expect(srv.failures).toEqual([])
   })
 
   it('FR-FILE-03: blocked file types are refused before encryption', async () => {

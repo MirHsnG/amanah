@@ -6,6 +6,8 @@
 import { apiBlob, apiJson } from './client'
 
 export interface LinkInfo {
+  /** link = share link (link token, optional password); quick = quick share (fragment is the file key). */
+  kind: 'link' | 'quick'
   has_password: boolean
   link_salt: string | null
 }

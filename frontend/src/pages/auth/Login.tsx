@@ -39,7 +39,7 @@ export default function Login() {
 
   async function unlockAndGo(user: User, v: Vault) {
     if (!kek.current) throw new Error('Please sign in again.')
-    await vault.setUnlocked(user, v, kek.current)
+    await vault.setUnlocked(user, v, kek.current, { freshSession: true })
     kek.current = null
     toast(`Welcome back, ${user.name}`, 'success')
     navigate('/app')

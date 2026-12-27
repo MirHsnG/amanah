@@ -17,7 +17,7 @@ import {
 } from '../crypto'
 import { hood } from '../hood/logger'
 import { formatBytes } from '../lib/format'
-import type { FileRow, FileVersion, UploadMeta, VersionMeta } from '../api/files'
+import type { FileDetails, FileRow, FileVersion, UploadMeta, VersionMeta } from '../api/files'
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
 
@@ -26,6 +26,7 @@ export type UploadStage = 'Queued' | 'Checking' | 'Encrypting' | 'Signing' | 'Up
 export interface UploadDeps {
   uploadFile(meta: UploadMeta, blob: Uint8Array<ArrayBuffer>): Promise<FileRow>
   uploadVersion(fileId: string, meta: VersionMeta, blob: Uint8Array<ArrayBuffer>): Promise<FileVersion>
+  getFile(fileId: string): Promise<FileDetails>
 }
 
 export interface UploadOptions {
@@ -57,7 +58,7 @@ async function prepare(file: File, stripMeta: boolean, onStage?: UploadOptions['
 }
 
 /** Encrypt, wrap, sign and upload a new file. The file key is wiped afterwards. */
-export async function uploadNewFile(file: File, keys: UnlockedKeys, meId: string, opts: UploadOptions, deps: UploadDeps) {
+export async function uploadNewFile(file: File, keys: UnlockedKeys, meId: string, opts: UploadOptions, deps: Pick<UploadDeps, 'uploadFile'>) {
   const { bytes, note } = await prepare(file, opts.stripMeta, opts.onStage)
   const fileId = newUuid()
   const versionId = newUuid()
@@ -95,16 +96,19 @@ export async function uploadNewFile(file: File, keys: UnlockedKeys, meId: string
 /** New version of an existing file: same file key (unwrapped from our copy), new version id, signed by us. */
 export async function uploadNewVersion(
   file: File,
-  row: Pick<FileRow, 'id' | 'my_wrapped_key'>,
+  row: Pick<FileRow, 'id'>,
   keys: UnlockedKeys,
   meId: string,
   opts: Omit<UploadOptions, 'folderId' | 'classification'>,
-  deps: UploadDeps,
+  deps: Pick<UploadDeps, 'uploadVersion' | 'getFile'>,
 ) {
   const { bytes, note } = await prepare(file, opts.stripMeta, opts.onStage)
   const versionId = newUuid()
   opts.onStage?.('Encrypting', note)
-  const fileKey = await unwrapKey(keys.privEnc, b64uDecode(row.my_wrapped_key))
+  // Fresh details: a key rotation since the list loaded would make our cached
+  // wrapped key stale. The epoch lets the server refuse a race (409 stale_epoch).
+  const fresh = await deps.getFile(row.id)
+  const fileKey = await unwrapKey(keys.privEnc, b64uDecode(fresh.my_wrapped_key))
   try {
     const enc = await encryptFile(bytes, { name: file.name, type: file.type, size: bytes.length }, row.id, versionId, fileKey)
     opts.onStage?.('Signing')
@@ -115,6 +119,7 @@ export async function uploadNewVersion(
       row.id,
       {
         version_id: versionId,
+        key_epoch: fresh.key_epoch,
         content_iv: b64uEncode(enc.contentIv),
         meta_iv: b64uEncode(enc.metaIv),
         meta_ct: b64uEncode(enc.metaCt),

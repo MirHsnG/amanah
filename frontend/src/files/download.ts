@@ -19,17 +19,22 @@ import {
 } from '../crypto'
 import { hood } from '../hood/logger'
 import { formatBytes } from '../lib/format'
+import { ApiError } from '../api/client'
 import type { FileVersion, PublicKeys, UserRef } from '../api/files'
-import type { PinStore } from './pins'
+import type { PinCheck, PinStore } from './pins'
 
-export type IntegrityReason = 'signature_invalid' | 'decrypt_failed' | 'key_changed' | 'signer_unknown'
+export type IntegrityReason = 'signature_invalid' | 'decrypt_failed' | 'key_changed' | 'signer_unknown' | 'signer_deleted'
 
 export const REASON_TEXT: Record<IntegrityReason, string> = {
   signature_invalid: 'The signature does not match the file. It may have been altered after upload.',
   decrypt_failed: 'The file could not be decrypted: the ciphertext or its key was altered.',
   key_changed: "This person's keys changed since you last verified them. Confirm their fingerprint before trusting new files.",
   signer_unknown: 'The signer of this file could not be identified.',
+  signer_deleted: "The signer's account was deleted, so the signature cannot be checked.",
 }
+
+/** Not a sign of tampering, so it is not reported as an integrity failure. */
+const NOT_REPORTED: ReadonlySet<IntegrityReason> = new Set(['signer_deleted'])
 
 export interface DownloadDeps {
   getBlob(fileId: string, versionId: string): Promise<Uint8Array<ArrayBuffer>>
@@ -48,12 +53,12 @@ export type DownloadResult =
       firstSeen: boolean
       typeWarning?: string
     }
-  | { ok: false; reason: IntegrityReason; message: string }
+  | { ok: false; reason: IntegrityReason; message: string; reported: boolean }
 
 /** Public keys are public; caching them in memory only saves round trips. */
 const keyCache = new Map<string, Promise<PublicKeys>>()
 
-function signerKeys(deps: DownloadDeps, userId: string): Promise<PublicKeys> {
+function signerKeys(deps: Pick<DownloadDeps, 'getPublicKeys'>, userId: string): Promise<PublicKeys> {
   let p = keyCache.get(userId)
   if (!p) {
     p = deps.getPublicKeys(userId)
@@ -69,12 +74,58 @@ export function clearKeyCache() {
 
 async function fail(deps: DownloadDeps, fileId: string, versionId: string, reason: IntegrityReason): Promise<DownloadResult> {
   hood.step('Download blocked', reason)
-  try {
-    await deps.reportIntegrityFailure(fileId, versionId, reason)
-  } catch {
-    // Reporting is best effort; the download stays blocked either way.
+  const report = !NOT_REPORTED.has(reason)
+  if (report) {
+    try {
+      await deps.reportIntegrityFailure(fileId, versionId, reason)
+    } catch {
+      // Reporting is best effort; the download stays blocked either way.
+    }
   }
-  return { ok: false, reason, message: REASON_TEXT[reason] }
+  return { ok: false, reason, message: REASON_TEXT[reason], reported: report }
+}
+
+export type SignatureCheck =
+  | { ok: true; signer: PublicKeys; fingerprint: string; pin: PinCheck }
+  | { ok: false; reason: IntegrityReason }
+
+/**
+ * Steps 1 and 2 of the pipeline: is the signer's key still the one we pinned,
+ * and does the signature match the manifest rebuilt from the bytes we hold?
+ * Pins a first-seen key only after the signature checks out. Shared with key
+ * rotation and rename, which must not re-sign a version that was altered.
+ */
+export async function checkVersionSignature(
+  fileId: string,
+  version: Pick<FileVersion, 'id' | 'signer_id' | 'signature' | 'meta_ct'>,
+  contentCt: Uint8Array,
+  deps: Pick<DownloadDeps, 'getPublicKeys' | 'pins'>,
+): Promise<SignatureCheck> {
+  let pk: PublicKeys
+  try {
+    pk = await signerKeys(deps, version.signer_id)
+  } catch (err) {
+    // A 404 means the signer deleted their account: nothing to check against.
+    return { ok: false, reason: err instanceof ApiError && err.status === 404 ? 'signer_deleted' : 'signer_unknown' }
+  }
+  if (pk.id !== version.signer_id) return { ok: false, reason: 'signer_unknown' }
+  const fp = await fingerprint(b64uDecode(pk.public_enc_key), b64uDecode(pk.public_sign_key))
+  const pin = deps.pins.check(pk.id, fp)
+  if (pin === 'changed') return { ok: false, reason: 'key_changed' }
+
+  const manifest = await buildManifest(fileId, version.id, version.signer_id, contentCt, b64uDecode(version.meta_ct))
+  let pub: CryptoKey
+  try {
+    pub = await importPublicSign(b64uDecode(pk.public_sign_key))
+  } catch {
+    return { ok: false, reason: 'signer_unknown' }
+  }
+  if (!(await verifyManifest(pub, manifest, b64uDecode(version.signature)))) return { ok: false, reason: 'signature_invalid' }
+  if (pin === 'new') {
+    deps.pins.pin(pk.id, fp)
+    hood.step('Pinned signer key fingerprint (trust on first use)', fp)
+  }
+  return { ok: true, signer: pk, fingerprint: fp, pin }
 }
 
 /** Fetch, verify and decrypt one version. Does not save anything. */
@@ -96,32 +147,10 @@ export async function fetchVerified(
     hood.step(`Downloaded ${formatBytes(contentCt.length)} of ciphertext`, 'decryption happens here in the browser')
     const metaCt = b64uDecode(version.meta_ct)
 
-    // 1. Who signed it, and is that still the key we pinned the first time?
-    let pk: PublicKeys
-    try {
-      pk = await signerKeys(deps, version.signer_id)
-    } catch {
-      return await fail(deps, fileId, version.id, 'signer_unknown')
-    }
-    if (pk.id !== version.signer_id) return await fail(deps, fileId, version.id, 'signer_unknown')
-    const fp = await fingerprint(b64uDecode(pk.public_enc_key), b64uDecode(pk.public_sign_key))
-    const pin = deps.pins.check(pk.id, fp)
-    if (pin === 'changed') return await fail(deps, fileId, version.id, 'key_changed')
-
-    // 2. Rebuild the manifest from what we actually received and verify the signature.
-    const manifest = await buildManifest(fileId, version.id, version.signer_id, contentCt, metaCt)
-    let pub: CryptoKey
-    try {
-      pub = await importPublicSign(b64uDecode(pk.public_sign_key))
-    } catch {
-      return await fail(deps, fileId, version.id, 'signer_unknown')
-    }
-    const sigOk = await verifyManifest(pub, manifest, b64uDecode(version.signature))
-    if (!sigOk) return await fail(deps, fileId, version.id, 'signature_invalid')
-    if (pin === 'new') {
-      deps.pins.pin(pk.id, fp)
-      hood.step('Pinned signer key fingerprint (trust on first use)', fp)
-    }
+    // 1-2. Signer key pin, then the signature over what we actually received.
+    const sig = await checkVersionSignature(fileId, version, contentCt, deps)
+    if (!sig.ok) return await fail(deps, fileId, version.id, sig.reason)
+    const pk = sig.signer
 
     // 3. Decrypt: the GCM tag and the AAD (file id + version id) are checked here.
     let bytes: Uint8Array<ArrayBuffer>
@@ -140,8 +169,8 @@ export async function fetchVerified(
       bytes,
       meta,
       signer: { id: pk.id, name: pk.name, email: pk.email },
-      signerFingerprint: fp,
-      firstSeen: pin === 'new',
+      signerFingerprint: sig.fingerprint,
+      firstSeen: sig.pin === 'new',
       typeWarning: check.ok ? undefined : check.reason,
     }
   } finally {

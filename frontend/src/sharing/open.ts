@@ -60,16 +60,19 @@ async function report(deps: PublicDeps, id: string, token: string, reason: strin
 }
 
 /**
- * The page cannot tell a link from a quick share before opening, so a link
- * token is tried first and, without a password, the quick token second.
+ * info.kind says whether this is a share link or a quick share, so only the
+ * matching access token is derived and tried.
  */
 export async function openShare(id: string, secret: Uint8Array<ArrayBuffer>, info: LinkInfo, password: string | undefined, deps: PublicDeps): Promise<OpenState> {
-  const salt = info.link_salt ? b64uDecode(info.link_salt) : undefined
-  const link = await deriveLinkAccess(secret, info.has_password ? password : undefined, info.has_password ? salt : undefined)
-  let opened = await tryOpen(deps, id, link.accessToken)
-  let accessToken = link.accessToken
+  let opened: OpenedShare | null
+  let accessToken: string
   let fileKey: Uint8Array<ArrayBuffer>
-  if (opened && opened.kind === 'link') {
+  if (info.kind === 'link') {
+    const salt = info.link_salt ? b64uDecode(info.link_salt) : undefined
+    const link = await deriveLinkAccess(secret, info.has_password ? password : undefined, info.has_password ? salt : undefined)
+    accessToken = link.accessToken
+    opened = await tryOpen(deps, id, accessToken)
+    if (!opened || opened.kind !== 'link') throw new NotAvailable()
     if (!opened.wrap_iv || !opened.wrapped_key) throw new Tampered('missing_wrapped_key')
     try {
       fileKey = await unwrapLinkKey(link.linkKey, opened.wrap_iv, opened.wrapped_key, opened.file_id)
@@ -78,7 +81,6 @@ export async function openShare(id: string, secret: Uint8Array<ArrayBuffer>, inf
       throw new Tampered('decrypt_failed')
     }
   } else {
-    if (info.has_password) throw new NotAvailable()
     accessToken = await quickAccessToken(secret)
     opened = await tryOpen(deps, id, accessToken)
     if (!opened || opened.kind !== 'quick') throw new NotAvailable()

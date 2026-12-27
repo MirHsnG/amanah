@@ -49,7 +49,7 @@ function fakeQuickServer() {
     return row
   }
   const deps: PublicDeps = {
-    linkInfo: () => Promise.resolve({ has_password: false, link_salt: null }),
+    linkInfo: () => Promise.resolve({ kind: 'quick', has_password: false, link_salt: null }),
     async openLink(id, token): Promise<OpenedShare> {
       const { meta, blob } = await check(id, token)
       return {
@@ -79,7 +79,7 @@ describe('quick share', () => {
     // The server never got the key.
     expect(JSON.stringify(server.store.get('q1')!.meta)).not.toContain(url.hash.slice(3))
 
-    const st = await openShare('q1', secret, { has_password: false, link_salt: null }, undefined, server.deps)
+    const st = await openShare('q1', secret, { kind: 'quick', has_password: false, link_salt: null }, undefined, server.deps)
     expect(st.opened.kind).toBe('quick')
     expect(st.meta.name).toBe('note.txt')
     const out = await downloadShare('q1', st, server.deps)
@@ -91,7 +91,7 @@ describe('quick share', () => {
     const plain = utf8('hello')
     const res = await createQuickShare(plain, { name: 'a.txt', type: 'text/plain', size: plain.length }, { expiresInHours: 1, maxDownloads: 1 }, 'https://x.test', server.create)
     server.store.get('q1')!.blob[0] ^= 1
-    const st = await openShare('q1', parseFragment(new URL(res.url).hash)!, { has_password: false, link_salt: null }, undefined, server.deps)
+    const st = await openShare('q1', parseFragment(new URL(res.url).hash)!, { kind: 'quick', has_password: false, link_salt: null }, undefined, server.deps)
     await expect(downloadShare('q1', st, server.deps)).rejects.toBeInstanceOf(Tampered)
   })
 })

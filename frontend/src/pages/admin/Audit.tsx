@@ -37,7 +37,6 @@ function CanaryCard() {
       // Same encrypt, wrap and sign pipeline as a normal upload; only the endpoint differs.
       await uploadNewFile(file, keys, user.id, { folderId: null, classification: 'confidential', stripMeta: false }, {
         uploadFile: async (meta, blob) => (await plantCanary(meta, blob)) as unknown as FileRow,
-        uploadVersion: () => Promise.reject(new Error('not used')),
       })
       toast(`Canary ${file.name} planted`, 'success')
     } catch (err) {
@@ -69,7 +68,11 @@ export default function Audit() {
   const [filters, setFilters] = useState<AuditFilters>({ page: 1 })
   const [verify, setVerify] = useState<VerifyResult | null>(null)
   const [verifying, setVerifying] = useState(false)
-  const audit = useQuery({ queryKey: ['admin', 'audit', filters], queryFn: () => getAudit(filters) })
+  const audit = useQuery({
+    queryKey: ['admin', 'audit', filters],
+    // The "To" day is inclusive: send its last second, like Activity does.
+    queryFn: () => getAudit({ ...filters, to: filters.to ? `${filters.to}T23:59:59` : undefined }),
+  })
   const set = (patch: AuditFilters) => setFilters((f) => ({ ...f, ...patch, page: patch.page ?? 1 }))
   const data = audit.data
   const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1

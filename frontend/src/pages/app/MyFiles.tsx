@@ -38,12 +38,13 @@ import { ClassificationModal } from '../../components/restricted/ClassificationM
 import { RotateModal } from '../../components/restricted/RotateModal'
 import * as api from '../../api/files'
 import type { FileRow, Folder } from '../../api/files'
-import { errorText, netStep } from '../../api/client'
+import { ApiError, errorText, netStep } from '../../api/client'
 import { encryptFolderName, newUuid } from '../../crypto'
 import { useVault } from '../../vault/useVault'
 import { useFilesUi } from '../../files/context'
 import { metaName, useDecryptedMetas, useFolderNames, type MetaEntry } from '../../files/names'
-import { buildRename } from '../../files/rename'
+import { renameFile as renameEncrypted } from '../../files/rename'
+import { renameDeps } from '../../files/deps'
 import { cn } from '../../lib/cn'
 import { formatBytes, formatDate } from '../../lib/format'
 
@@ -173,11 +174,15 @@ export default function MyFiles() {
   }
 
   async function renameFile(row: FileRow, name: string) {
-    const meta = metaOf(row.current_version)
-    if (!keys || !user || !meta || 'error' in meta) return
+    if (!keys || !user) return
     await guarded(async () => {
-      const body = await buildRename(row.id, row.my_wrapped_key, row.current_version, meta, name, keys, user.id)
-      await api.renameFile(row.id, body)
+      try {
+        await renameEncrypted(row.id, name, keys, user.id, renameDeps(user.id))
+      } catch (err) {
+        // 409 stale_epoch: the key was rotated meanwhile; reload the lists.
+        if (err instanceof ApiError && err.code === 'stale_epoch') void qc.invalidateQueries({ queryKey: ['files'] })
+        throw err
+      }
       netStep('Renamed file', 'new name encrypted and re-signed in the browser')
     }, 'Renamed')
   }

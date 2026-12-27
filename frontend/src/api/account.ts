@@ -10,6 +10,7 @@ import type {
   SettingsData,
   SigninEntry,
   User,
+  Vault,
 } from './types'
 
 export const listSessions = () => apiJson<DeviceSession[]>('/account/sessions')
@@ -24,7 +25,7 @@ export type ChangePasswordBody = KekBlobs & {
   new_auth_key: string
   password_score: number
 }
-export const changePassword = (body: ChangePasswordBody) => apiJson<{ user: User }>('/account/password', { body })
+export const changePassword = (body: ChangePasswordBody) => apiJson<{ user: User; vault: Vault }>('/account/password', { body })
 
 export type RecoveryKeyBody = RecoveryBlobs & { code: string; recovery_auth: string }
 export const replaceRecoveryKey = (body: RecoveryKeyBody) => apiJson<void>('/account/recovery-key', { body })

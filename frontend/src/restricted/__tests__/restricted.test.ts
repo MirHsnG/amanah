@@ -12,12 +12,19 @@ import {
   RSA_PARAMS,
   unwrapKey,
   verifyManifest,
+  signManifest,
   wrapKey,
 } from '../../crypto'
 import type { FileDetails, FileVersion, PublicKeys } from '../../api/files'
 import type { RotateBlob, RotateMeta } from '../../api/restricted'
 import { combineGrantShares, rewrapShare, splitForApprovers } from '../shares'
 import { buildRotation, rotateFileKey } from '../rotate'
+import { createPinStore } from '../../files/pins'
+import { clearKeyCache } from '../../files/download'
+import { recipientFingerprint } from '../../sharing/people'
+import { approveAllowed, approveWithPinCheck, checkRequester } from '../approve'
+import { GrantIntegrityError, openGrant } from '../grant'
+import type { AccessRequestDetail } from '../../api/restricted'
 
 // 2048-bit keys keep the tests fast; the code paths are identical.
 async function rsa() {
@@ -91,7 +98,7 @@ describe('key rotation', () => {
         meta_ct: b64uEncode(enc.metaCt),
         content_sha256: '',
         meta_sha256: '',
-        signature: '',
+        signature: b64uEncode(await signManifest(owner.sign.privateKey, await buildManifest(fileId, vid, owner.id, enc.contentCt, enc.metaCt))),
         blob_size: enc.contentCt.length,
         created_at: '',
       })
@@ -108,7 +115,8 @@ describe('key rotation', () => {
     const deps = {
       getFile: async () => file,
       getBlob: async (_f: string, vid: string) => blobs.get(vid)!,
-      getPublicKeys: async (id: string) => [bob, a1].find((p) => p.id === id)!.pk,
+      getPublicKeys: async (id: string) => [bob, a1, owner].find((p) => p.id === id)!.pk,
+      pins: createPinStore(),
       rotate: async (_id: string, meta: RotateMeta, b: RotateBlob[]) => {
         sent.meta = meta
         sent.blobs = b
@@ -143,4 +151,123 @@ describe('key rotation', () => {
     expect(await rotateFileKey({ fileId, me: owner.id, keep: [], keys }, deps)).toBe(4)
     expect(sent.meta?.wrapped_keys).toHaveLength(1)
   }, 60_000)
+})
+
+/** One Restricted file with a correctly signed version, plus its approvers. */
+async function restrictedFile(tamper = false) {
+  const fileId = 'rf'
+  const fileKey = randomBytes(32)
+  const enc = await encryptFile(new TextEncoder().encode('restricted content'), { name: 'r.txt', type: 'text/plain', size: 18 }, fileId, 'rv1', fileKey)
+  const signature = b64uEncode(await signManifest(owner.sign.privateKey, await buildManifest(fileId, 'rv1', owner.id, enc.contentCt, enc.metaCt)))
+  const blob = enc.contentCt.slice()
+  if (tamper) blob[3] ^= 0x01
+  const version = {
+    id: 'rv1', version_no: 1, uploader_id: owner.id, signer_id: owner.id,
+    content_iv: b64uEncode(enc.contentIv), meta_iv: b64uEncode(enc.metaIv), meta_ct: b64uEncode(enc.metaCt),
+    content_sha256: '', meta_sha256: '', signature, blob_size: blob.length, created_at: '',
+  } as FileVersion
+  const file = {
+    id: fileId, classification: 'restricted', key_epoch: 1,
+    my_wrapped_key: b64uEncode(await wrapKey(owner.pair.publicKey, fileKey)), versions: [version],
+    approvers: [{ user: { id: 'a1' }, x: 1 }, { user: { id: 'a2' }, x: 2 }, { user: { id: 'a3' }, x: 3 }],
+  } as unknown as FileDetails
+  return { fileId, fileKey, version, file, blob }
+}
+
+describe('approver key checks', () => {
+  function detail(enc: Person, sign: Person, wrapped: string): AccessRequestDetail {
+    return {
+      id: 'r1', file_id: 'rf', owner: null, requester: { id: 'req', name: 'req', email: 'req@amanah.test' }, reason: 'x',
+      status: 'pending', approvals: 0, denials: 0, my_vote: null, created_at: '', decided_at: null, grant_expires_at: null,
+      my_share: { x: 1, wrapped_share: wrapped },
+      requester_public_enc_key: enc.pk.public_enc_key,
+      requester_public_sign_key: sign.pk.public_sign_key,
+    }
+  }
+
+  it('FR-APR-04: changed requester key blocks approval', async () => {
+    const shares = await splitForApprovers(randomBytes(32), [a1.pk, a2.pk, a3.pk])
+    const pins = createPinStore()
+    pins.pin('req', await recipientFingerprint(requester.pk))
+    const calls: string[] = []
+    const deps = { pins, approve: async (_id: string, w: string) => void calls.push(w) }
+    // The server swaps in Bob's keys for the requester.
+    const swapped = detail(bob, bob, shares[0].wrapped_share)
+    expect((await checkRequester(swapped, pins)).pin).toBe('changed')
+    expect(approveAllowed('changed', true)).toBe(false)
+    await expect(approveWithPinCheck(swapped, a1.pair.privateKey, true, deps)).rejects.toThrow(/changed/)
+    expect(calls).toHaveLength(0)
+    // The genuine key matches the pin and is approved.
+    await approveWithPinCheck(detail(requester, requester, shares[0].wrapped_share), a1.pair.privateKey, false, deps)
+    expect(calls).toHaveLength(1)
+  }, 30_000)
+
+  it('FR-APR-04: a new requester key needs "I verified it", then is pinned', async () => {
+    const shares = await splitForApprovers(randomBytes(32), [a1.pk, a2.pk, a3.pk])
+    const pins = createPinStore()
+    const calls: string[] = []
+    const deps = { pins, approve: async (_id: string, w: string) => void calls.push(w) }
+    const d = detail(requester, requester, shares[0].wrapped_share)
+    expect(approveAllowed('new', false)).toBe(false)
+    await expect(approveWithPinCheck(d, a1.pair.privateKey, false, deps)).rejects.toThrow(/verified/)
+    expect(calls).toHaveLength(0)
+    await approveWithPinCheck(d, a1.pair.privateKey, true, deps)
+    expect(calls).toHaveLength(1)
+    expect(pins.get('req')).toBe(await recipientFingerprint(requester.pk))
+  }, 30_000)
+})
+
+describe('rotation safety checks', () => {
+  function deps(file: FileDetails, blob: Uint8Array<ArrayBuffer>, pins = createPinStore()) {
+    let sent = false
+    return {
+      pins,
+      sent: () => sent,
+      getFile: async () => file,
+      getBlob: async () => blob.slice(),
+      getPublicKeys: async (id: string) => [owner, a1, a2, a3, bob].find((p) => p.id === id)!.pk,
+      rotate: async () => ((sent = true), { ok: true, key_epoch: 2 }),
+    }
+  }
+  const keys = () => ({ privEnc: owner.pair.privateKey, privSign: owner.sign.privateKey, pubEnc: owner.pair.publicKey })
+
+  it('FR-SHR-07/D-14: a changed approver key aborts the rotation', async () => {
+    clearKeyCache()
+    const { fileId, file, blob } = await restrictedFile()
+    const pins = createPinStore()
+    // a2's pinned fingerprint is Bob's: the server now serves a different key for a2.
+    pins.pin('a2', await recipientFingerprint(bob.pk))
+    const d = deps(file, blob, pins)
+    await expect(rotateFileKey({ fileId, me: owner.id, keep: [], keys: keys() }, d)).rejects.toThrow(/keys changed/)
+    expect(d.sent()).toBe(false)
+  }, 30_000)
+
+  it('FR-SHR-07/INV-06: a version with a bad signature is not re-signed', async () => {
+    clearKeyCache()
+    const { fileId, file, blob } = await restrictedFile(true)
+    const d = deps(file, blob)
+    await expect(rotateFileKey({ fileId, me: owner.id, keep: [], keys: keys() }, d)).rejects.toThrow(/failed verification/)
+    expect(d.sent()).toBe(false)
+  }, 30_000)
+})
+
+describe('grant download', () => {
+  it('FR-APR-05/INV-06: a tampered grant download is blocked and reported', async () => {
+    clearKeyCache()
+    const { fileId, fileKey, version, blob } = await restrictedFile(true)
+    const split = await splitForApprovers(fileKey, [a1.pk, a2.pk, a3.pk])
+    const shares = await Promise.all(
+      [0, 1].map(async (i) => ({ x: split[i].x, rewrapped_share: await rewrapShare([a1, a2][i].pair.privateKey, split[i].wrapped_share, requester.pk.public_enc_key) })),
+    )
+    const reports: string[] = []
+    const gdeps = {
+      getGrant: async () => ({ file_id: fileId, shares, version, signer: { id: owner.id, name: 'owner', email: 'o@amanah.test' }, grant_expires_at: null }),
+      getBlob: async () => blob,
+      getPublicKeys: async () => owner.pk,
+      reportIntegrityFailure: async (_f: string, _v: string, reason: string) => void reports.push(reason),
+      pins: createPinStore(),
+    }
+    await expect(openGrant('r1', requester.pair.privateKey, gdeps)).rejects.toBeInstanceOf(GrantIntegrityError)
+    expect(reports).toEqual(['signature_invalid'])
+  }, 30_000)
 })

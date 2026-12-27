@@ -12,7 +12,7 @@ import { downloadDeps } from './deps'
 import { decryptTargetMeta } from './names'
 
 export function FilesUiProvider({ children }: { children: ReactNode }) {
-  const { keys } = useVault()
+  const { keys, user } = useVault()
   const toast = useToast()
   const [query, setQuery] = useState('')
   const [currentFolder, setCurrentFolder] = useState<string | null>(null)
@@ -27,10 +27,10 @@ export function FilesUiProvider({ children }: { children: ReactNode }) {
   const download = useCallback(
     async (row: FileRow, version?: FileVersion, opts: { save?: boolean; quiet?: boolean } = {}) => {
       const save = opts.save ?? true
-      if (!keys) return null
+      if (!keys || !user) return null
       const v = version ?? row.current_version
       try {
-        const res = await fetchVerified(row.id, row.my_wrapped_key, v, keys, downloadDeps)
+        const res = await fetchVerified(row.id, row.my_wrapped_key, v, keys, downloadDeps(user.id))
         if (!res.ok) {
           let fileName = 'This file'
           try {
@@ -38,7 +38,7 @@ export function FilesUiProvider({ children }: { children: ReactNode }) {
           } catch {
             // Name unreadable too; keep the generic label.
           }
-          setProblem({ fileName, reason: res.reason, message: res.message })
+          setProblem({ fileName, reason: res.reason, message: res.message, reported: res.reported })
           return res
         }
         if (save) downloadBlob(new Blob([res.bytes], { type: res.meta.type || 'application/octet-stream' }), res.meta.name)
@@ -50,7 +50,7 @@ export function FilesUiProvider({ children }: { children: ReactNode }) {
         return null
       }
     },
-    [keys, toast],
+    [keys, user, toast],
   )
 
   const value = useMemo<FilesUi>(

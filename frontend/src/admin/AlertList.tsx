@@ -15,7 +15,7 @@ export function AlertList({ alerts }: { alerts: Alert[] }) {
             <p className="text-sm text-ink">{a.message}</p>
             <p className="text-xs text-muted">
               {a.kind}
-              {a.user ? ` · ${a.user}` : ''} · {formatDate(a.created_at)}
+              {a.user ? ` · ${a.user.name}` : ''} · {formatDate(a.created_at)}
             </p>
           </div>
         </li>

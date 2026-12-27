@@ -33,13 +33,13 @@ export default function PrivacyData() {
 }
 
 function ExportCard() {
-  const { keys } = useVault()
+  const { keys, user } = useVault()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
 
   async function run() {
-    if (!keys) return
+    if (!keys || !user) return
     setBusy(true)
     try {
       setProgress('Fetching account data')
@@ -58,7 +58,7 @@ function ExportCard() {
       for (const [i, row] of owned.entries()) {
         setProgress(`Decrypting file ${i + 1} of ${owned.length}`)
         // Same checks as a normal download: signature, pin and GCM tag.
-        const res = await fetchVerified(row.id, row.my_wrapped_key, row.current_version, keys, downloadDeps)
+        const res = await fetchVerified(row.id, row.my_wrapped_key, row.current_version, keys, downloadDeps(user.id))
         if (res.ok) entries.push({ name: `files/${uniqueName(res.meta.name, used)}`, data: res.bytes })
         else failed++
       }

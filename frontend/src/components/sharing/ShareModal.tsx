@@ -19,9 +19,10 @@ import * as sharingApi from '../../api/sharing'
 import type { Share, ShareRole } from '../../api/sharing'
 import { LINK_STATUS_TONE } from '../../sharing/status'
 import type { FileRow, PublicKeys } from '../../api/files'
+import { getFile } from '../../api/files'
 import { ApiError, errorText, netStep } from '../../api/client'
 import { useVault } from '../../vault/useVault'
-import { pins } from '../../files/pins'
+import { pinsFor } from '../../files/pins'
 import { checkRecipient, shareWithPerson } from '../../sharing/people'
 import { createFileLink } from '../../sharing/links'
 import { expiryFromNow } from '../../sharing/url'
@@ -83,7 +84,7 @@ interface Found {
 }
 
 function PeopleTab({ row, onRotateSuggested }: { row: FileRow; onRotateSuggested?: (fileId: string) => void }) {
-  const { keys } = useVault()
+  const { keys, user } = useVault()
   const toast = useToast()
   const qc = useQueryClient()
   const isOwner = row.my_role === 'owner'
@@ -110,7 +111,8 @@ function PeopleTab({ row, onRotateSuggested }: { row: FileRow; onRotateSuggested
     setLooking(true)
     try {
       const pk = await sharingApi.lookupUser(email.trim())
-      const check = await checkRecipient(pk, pins)
+      if (!user) return
+      const check = await checkRecipient(pk, pinsFor(user.id))
       setFound({ keys: pk, ...check })
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setLookupError('No Amanah account uses this email.')
@@ -122,14 +124,16 @@ function PeopleTab({ row, onRotateSuggested }: { row: FileRow; onRotateSuggested
   }
 
   async function share() {
-    if (!found || !keys) return
+    if (!found || !keys || !user) return
     setBusy(true)
     try {
+      // Fresh wrapped key: the cached row may predate a key rotation (FR-SHR-07).
+      const fresh = await getFile(row.id)
       const max = limit ? Number(limit) : undefined
       await shareWithPerson(
         {
           fileId: row.id,
-          myWrappedKey: row.my_wrapped_key,
+          myWrappedKey: fresh.my_wrapped_key,
           recipient: found.keys,
           verified,
           role: isOwner ? role : 'viewer',
@@ -138,7 +142,7 @@ function PeopleTab({ row, onRotateSuggested }: { row: FileRow; onRotateSuggested
           allowReshare: isOwner && reshare,
         },
         keys.privEnc,
-        { createShare: sharingApi.createShare, pins },
+        { createShare: sharingApi.createShare, pins: pinsFor(user.id) },
       )
       netStep('Shared file', 'file key re-wrapped for the recipient in the browser')
       toast(`Shared with ${found.keys.name}`, 'success')
@@ -372,9 +376,10 @@ function LinkTab({ row }: { row: FileRow }) {
     if (!keys) return
     setBusy(true)
     try {
+      const fresh = await getFile(row.id)
       const res = await createFileLink(
         row.id,
-        row.my_wrapped_key,
+        fresh.my_wrapped_key,
         keys.privEnc,
         { expiresAt: expiryFromNow(Number(days) * 24), maxDownloads, oneTime, password: protect ? password : undefined },
         location.origin,

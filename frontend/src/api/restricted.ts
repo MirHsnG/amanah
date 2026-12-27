@@ -68,6 +68,7 @@ export interface AccessRequest {
 export interface AccessRequestDetail extends AccessRequest {
   my_share?: { x: number; wrapped_share: string }
   requester_public_enc_key?: string | null
+  requester_public_sign_key?: string | null
 }
 
 export interface Grant {

@@ -23,8 +23,6 @@ interface ApproverRef {
   x: number
 }
 
-const AUTO_VERIFY_LIMIT = 5 * 1024 * 1024
-
 type SigState = { kind: 'idle' } | { kind: 'running' } | { kind: 'ok'; signer: string; fp: string } | { kind: 'bad'; reason: string }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -69,13 +67,12 @@ export function DetailsDrawer({ fileId, onClose }: { fileId: string | null; onCl
     else setSig({ kind: 'bad', reason: res && !res.ok ? res.reason : 'error' })
   }
 
-  // Small files are verified as soon as the drawer opens; big ones on demand.
-  const autoId = file && file.current_version.blob_size <= AUTO_VERIFY_LIMIT && !file.deleted_at ? `${file.id}:${file.current_version.id}` : null
+  // Verifying downloads the ciphertext, which counts against share download
+  // limits (FR-SHR-04), so it only runs when the user asks.
+  const versionKey = file ? `${file.id}:${file.current_version.id}` : null
   useEffect(() => {
     setSig({ kind: 'idle' })
-    if (autoId) void verify()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoId])
+  }, [versionKey])
 
   const canUploadVersion = file && !file.deleted_at && (file.my_role === 'owner' || file.my_role === 'editor')
   const hash = current ? hexOf(current.content_sha256) : ''

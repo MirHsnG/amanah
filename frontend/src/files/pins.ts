@@ -7,7 +7,8 @@ export type PinCheck = 'new' | 'match' | 'changed'
 
 type KV = Pick<Storage, 'getItem' | 'setItem'>
 
-export const PINS_KEY = 'amanah.pins'
+/** Pins are kept per signed-in user, so one person's trust decisions never apply to another. */
+export const pinsKey = (userId: string) => `amanah.pins.${userId}`
 
 export interface PinStore {
   check(userId: string, fingerprint: string): PinCheck
@@ -20,10 +21,10 @@ function memoryKv(): KV {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) }
 }
 
-export function createPinStore(kv: KV = memoryKv()): PinStore {
+export function createPinStore(kv: KV = memoryKv(), storageKey = 'amanah.pins.test'): PinStore {
   function load(): Record<string, string> {
     try {
-      const parsed: unknown = JSON.parse(kv.getItem(PINS_KEY) ?? '{}')
+      const parsed: unknown = JSON.parse(kv.getItem(storageKey) ?? '{}')
       return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
     } catch {
       return {}
@@ -40,7 +41,7 @@ export function createPinStore(kv: KV = memoryKv()): PinStore {
       const all = load()
       all[userId] = fp
       try {
-        kv.setItem(PINS_KEY, JSON.stringify(all))
+        kv.setItem(storageKey, JSON.stringify(all))
       } catch {
         // Storage unavailable: pins last for this session only.
       }
@@ -56,4 +57,14 @@ function browserKv(): KV | undefined {
   }
 }
 
-export const pins = createPinStore(browserKv())
+const stores = new Map<string, PinStore>()
+
+/** The pin store of the signed-in user (id from the vault). */
+export function pinsFor(userId: string): PinStore {
+  let s = stores.get(userId)
+  if (!s) {
+    s = createPinStore(browserKv(), pinsKey(userId))
+    stores.set(userId, s)
+  }
+  return s
+}

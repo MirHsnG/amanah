@@ -18,7 +18,7 @@ import * as sharingApi from '../../api/sharing'
 import { setClassification } from '../../api/restricted'
 import { ApiError, errorText } from '../../api/client'
 import { useVault } from '../../vault/useVault'
-import { pins, type PinCheck } from '../../files/pins'
+import { pinsFor, type PinCheck } from '../../files/pins'
 import { checkRecipient } from '../../sharing/people'
 import { applyClassification, LEVELS } from '../../restricted/classify'
 import { rotateFileKey } from '../../restricted/rotate'
@@ -58,9 +58,10 @@ export function ClassificationModal({ row, name, onClose }: { row: FileRow | nul
     update(i, { looking: true, error: '', found: null, verified: false })
     try {
       const pk = await sharingApi.lookupUser(email)
-      if (pk.id === user?.id) throw new Error('You cannot approve your own file.')
+      if (!user) throw new Error('Sign in again.')
+      if (pk.id === user.id) throw new Error('You cannot approve your own file.')
       if (approvers.some((a, j) => j !== i && a.found?.keys.id === pk.id)) throw new Error('Pick three different people.')
-      update(i, { found: { keys: pk, ...(await checkRecipient(pk, pins)) }, looking: false })
+      update(i, { found: { keys: pk, ...(await checkRecipient(pk, pinsFor(user.id))) }, looking: false })
     } catch (err) {
       const msg = err instanceof ApiError && err.status === 404 ? 'No Amanah account uses this email.' : errorText(err)
       update(i, { error: msg, looking: false })
@@ -71,7 +72,7 @@ export function ClassificationModal({ row, name, onClose }: { row: FileRow | nul
   const canSave = level !== 'restricted' || approversReady
 
   async function save(current: FileRow) {
-    if (!keys) return
+    if (!keys || !user) return
     const picked = approvers.map((a) => a.found!.keys)
     await applyClassification(
       current.id,
@@ -79,7 +80,7 @@ export function ClassificationModal({ row, name, onClose }: { row: FileRow | nul
       { privEnc: keys.privEnc, myWrappedKey: current.my_wrapped_key, approvers: level === 'restricted' ? picked : undefined },
       { setClassification },
     )
-    if (level === 'restricted') for (const a of approvers) if (a.found?.pin === 'new') pins.pin(a.found.keys.id, a.found.fingerprint)
+    if (level === 'restricted') for (const a of approvers) if (a.found?.pin === 'new') pinsFor(user.id).pin(a.found.keys.id, a.found.fingerprint)
   }
 
   function done() {
@@ -93,7 +94,8 @@ export function ClassificationModal({ row, name, onClose }: { row: FileRow | nul
     if (!row) return
     setBusy(true)
     try {
-      await save(row)
+      // Restricted splits the file key, so use a fresh wrapped copy (FR-SHR-07).
+      await save(level === 'restricted' ? await getFile(row.id) : row)
       done()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'rotation_required') setNeedRotation(true)
@@ -107,7 +109,7 @@ export function ClassificationModal({ row, name, onClose }: { row: FileRow | nul
     if (!row || !keys || !user) return
     setBusy(true)
     try {
-      await rotateFileKey({ fileId: row.id, me: user.id, keep: [], keys }, rotateDeps)
+      await rotateFileKey({ fileId: row.id, me: user.id, keep: [], keys }, rotateDeps(user.id))
       // The rotation produced a new key, so the split must use the fresh wrapped copy.
       const fresh = await getFile(row.id)
       await save(fresh)

@@ -3,13 +3,13 @@
  * real server through an injected api object, so the logic is unit-testable
  * with fakes. An attack returns whether the defence held and a log of steps.
  */
-import type { LabState, ProbeResult, RawRows, VerifyResult } from '../api/admin'
+import type { LabState, ProbeResult, RawRows, TamperResult, VerifyResult } from '../api/admin'
 
 export interface LabApi {
   labState(): Promise<LabState>
   tamperBlob(): Promise<{ offset: number; flipped_bit: number }>
   forgeSignature(): Promise<{ signed_by: string }>
-  tamperAudit(): Promise<{ seq: number; changed: string }>
+  tamperAudit(): Promise<TamperResult>
   verifyAudit(): Promise<VerifyResult>
   rawRows(table: 'users' | 'files' | 'file_versions'): Promise<RawRows>
   probe(method: string, path: string, body?: unknown, omitCookies?: boolean): Promise<ProbeResult>
@@ -64,7 +64,7 @@ const tamper: Attack = {
   id: 'tamper',
   title: 'Ciphertext tampering',
   what: 'An attacker with disk access flips one bit of a stored encrypted file.',
-  defence: 'AES-GCM tag and the signed manifest hash detect any change; the download is blocked and reported (FR-FILE-05, INV-03).',
+  defence: 'AES-GCM tag and the signed manifest hash detect any change; the download is blocked and reported (FR-FILE-07, INV-06).',
   manualStep: 'Now sign in as bob and download Lab-Target.txt from Shared with me: the download is blocked.',
   async run(api, log) {
     const r = await api.tamperBlob()
@@ -81,7 +81,7 @@ const forge: Attack = {
   id: 'forge',
   title: 'Forged sender',
   what: 'A version of the file is signed with mallory\'s key but claims to be from alice.',
-  defence: 'Ed25519 signature checked against the pinned public key of the claimed signer (FR-FILE-04, INV-02).',
+  defence: 'ECDSA P-256 signature over the manifest, checked against the pinned public key of the claimed signer (FR-FILE-02, FR-FILE-07, INV-06).',
   manualStep: 'Now sign in as bob and download Lab-Target.txt: it shows "Unverified sender" and is blocked.',
   async run(api, log) {
     const r = await api.forgeSignature()
@@ -102,7 +102,7 @@ const brute: Attack = {
   id: 'brute',
   title: 'Brute-force sign-in',
   what: 'Ten rapid sign-in attempts for victim@amanah.test with random keys.',
-  defence: 'Account lockout after 5 failures plus per-IP rate limiting; same error for every failure (FR-AUTH-06, NFR-SEC-02).',
+  defence: 'Account lockout after 5 failures plus per-IP rate limiting; same error for every failure (FR-AUTH-06, FR-AUTH-07, INV-12).',
   async run(api, log) {
     const statuses: number[] = []
     for (let i = 1; i <= 10; i++) {
@@ -120,7 +120,7 @@ const replay: Attack = {
   id: 'replay',
   title: 'Session replay',
   what: 'Calling the API without the HttpOnly session cookie, as a stolen or logged-out token would.',
-  defence: 'Opaque server-side sessions, HttpOnly SameSite cookies, revoked on logout (FR-AUTH-08, INV-04).',
+  defence: 'Opaque server-side sessions, HttpOnly SameSite cookies, revoked on logout; no cookie means no access (NFR-SEC-03, INV-04, INV-11).',
   async run(api, log) {
     const p = await api.probe('GET', '/auth/me', undefined, true)
     log(`GET /auth/me without a cookie: ${p.status}`)
@@ -133,7 +133,7 @@ const linkReplay: Attack = {
   id: 'link-replay',
   title: 'One-time link replay',
   what: 'Downloading a one-time share link a second time.',
-  defence: 'Atomic download counter; a used one-time link answers 404 (FR-LNK-03, INV-06).',
+  defence: 'Atomic download counter; a used one-time link answers 404 like any unknown link (FR-LNK-05, INV-11).',
   async run(api, log) {
     const f = await api.uploadTemp('one-time-demo.txt', new TextEncoder().encode('one time only\n') as Uint8Array<ArrayBuffer>)
     log('Uploaded a small encrypted file as the admin')
@@ -177,7 +177,7 @@ const xss: Attack = {
   id: 'xss',
   title: 'Stored XSS',
   what: `Uploading a file named ${XSS_NAME} and showing its name.`,
-  defence: 'React renders untrusted text as text, strict CSP with no inline scripts (INV-14).',
+  defence: 'React renders untrusted text as text, strict CSP with no inline scripts (INV-14, NFR-SEC-02).',
   async run(api, log) {
     const f = await api.uploadTemp(XSS_NAME, new TextEncoder().encode('hello\n') as Uint8Array<ArrayBuffer>)
     try {
@@ -211,7 +211,7 @@ const insider: Attack = {
   id: 'insider',
   title: 'Insider database view',
   what: 'A database administrator reads the raw tables.',
-  defence: 'Zero-knowledge storage: only ciphertext, hashes and wrapped keys (INV-01).',
+  defence: 'Zero-knowledge storage: only AES-256-GCM ciphertext, hashes and RSA-OAEP-wrapped keys (INV-01, INV-02).',
   async run(api, log) {
     const tables: RawRows[] = []
     for (const t of ['users', 'files', 'file_versions'] as const) {
@@ -228,10 +228,10 @@ const audit: Attack = {
   id: 'audit',
   title: 'Audit log tampering',
   what: 'Editing one row of the audit log directly in the database.',
-  defence: 'SHA-256 hash chain; verification finds the first changed entry (FR-AUD-03, INV-07).',
+  defence: 'HMAC-SHA256 hash chain keyed by a server secret; verification finds the first changed entry (FR-AUD-03, INV-09).',
   async run(api, log) {
     const t = await api.tamperAudit()
-    log(`Changed entry #${t.seq} (${t.changed})`)
+    log(t.already ? `Entry #${t.seq} was already altered by an earlier run` : `Changed entry #${t.seq}${t.changed?.length ? ` (fields: ${t.changed.join(', ')})` : ''}`)
     const v = await api.verifyAudit()
     log(v.ok ? `Chain reported intact (${v.checked} entries)` : `Chain broken at entry #${v.first_bad_seq}: ${v.reason ?? ''}`)
     return { blocked: !v.ok && v.first_bad_seq === t.seq }
@@ -263,7 +263,7 @@ const overreach: Attack = {
   id: 'overreach',
   title: 'Admin overreach',
   what: 'The admin tries to open alice\'s file and its ciphertext.',
-  defence: 'Admins get no keys and no content; access checks deny with 404 (INV-10, FR-ADM-02).',
+  defence: 'Admins get no keys and no content; access checks deny with 404 (INV-10, FR-ADM-05).',
   async run(api, log) {
     const s = await api.labState()
     const a = await api.probe('GET', `/files/${enc(s.lab_file_id)}`)

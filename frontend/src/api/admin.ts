@@ -86,7 +86,7 @@ export interface Alert {
   kind: string
   message: string
   ref_id: string | null
-  user: string | null
+  user: { id: string; name: string; email: string } | null
   created_at: string
 }
 
@@ -132,7 +132,14 @@ export const labTamperBlob = () =>
   apiJson<{ file_id: string; version_id: string; offset: number; flipped_bit: number }>('/admin/lab/tamper-blob', { method: 'POST' })
 export const labForgeSignature = () =>
   apiJson<{ file_id: string; version_id: string; signed_by: string }>('/admin/lab/forge-signature', { method: 'POST' })
-export const labTamperAudit = () => apiJson<{ seq: number; changed: string }>('/admin/lab/tamper-audit', { method: 'POST' })
+/** `already` is set when the row was already altered by an earlier run. */
+export interface TamperResult {
+  seq: number
+  changed?: string[]
+  already?: boolean
+}
+
+export const labTamperAudit = () => apiJson<TamperResult>('/admin/lab/tamper-audit', { method: 'POST' })
 export const labRestore = () => apiJson<{ ok: boolean }>('/admin/lab/restore', { method: 'POST' })
 export const labRawRows = (table: 'users' | 'files' | 'file_versions') =>
   apiJson<RawRows>('/admin/lab/raw-rows', { query: { table } })

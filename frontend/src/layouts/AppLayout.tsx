@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ackAlert, listAlerts } from '../api/account'
 import { getUsage } from '../api/files'
+import { listApprovals } from '../api/restricted'
 import { FilesUiProvider } from '../files/FilesUiProvider'
 import { useFilesUi } from '../files/context'
 import { useVault } from '../vault/useVault'
@@ -52,7 +53,7 @@ const mainNav: NavItem[] = [
   { to: '/app', label: 'My Files', icon: Folder },
   { to: '/app/shared', label: 'Shared with me', icon: Users2 },
   { to: '/app/links', label: 'Share links', icon: Link2 },
-  { to: '/app/approvals', label: 'Approvals', icon: CheckSquare, badge: 2 },
+  { to: '/app/approvals', label: 'Approvals', icon: CheckSquare },
   { to: '/app/activity', label: 'Activity', icon: Activity },
 ]
 
@@ -68,6 +69,17 @@ const adminNav: NavItem[] = [
   { to: '/admin/audit', label: 'Audit Log', icon: FileSearch },
   { to: '/admin/attack-lab', label: 'Attack Lab', icon: Swords },
 ]
+
+/** Requests waiting for my vote; refreshed on focus and every minute. */
+function useWaitingApprovals(): number {
+  const q = useQuery({
+    queryKey: ['approvals', 'waiting'],
+    queryFn: () => listApprovals('waiting'),
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+  })
+  return (q.data ?? []).filter((r) => r.status === 'pending' && !r.my_vote).length
+}
 
 function NavGroup({ items }: { items: NavItem[] }) {
   return (
@@ -279,6 +291,7 @@ export function AppLayout() {
 function Shell() {
   const { user } = useVault()
   const isAdmin = user?.role === 'admin'
+  const waiting = useWaitingApprovals()
   const [hoodOn, setHoodOn] = useState(loadHoodPref)
 
   function setHood(on: boolean) {
@@ -292,7 +305,7 @@ function Shell() {
       <aside className="glass sticky top-0 m-3 hidden h-[calc(100vh-1.5rem)] w-60 shrink-0 flex-col p-4 lg:flex">
         <Logo to="/app" className="mb-6 px-2" />
         <nav className="flex-1 space-y-4 overflow-y-auto" aria-label="Main">
-          <NavGroup items={mainNav} />
+          <NavGroup items={mainNav.map((n) => (n.to === '/app/approvals' ? { ...n, badge: waiting } : n))} />
           <hr className="border-slate-200" />
           <NavGroup items={accountNav} />
           {isAdmin && (

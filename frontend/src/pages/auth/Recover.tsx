@@ -75,7 +75,7 @@ export default function Recover() {
       netStep('Sent re-encrypted private keys under the new password', 'no file needed re-encrypting; other sessions signed out')
       wipe(raw.current)
       raw.current = null
-      await vault.setUnlocked(res.user, res.vault, kek)
+      await vault.setUnlocked(res.user, res.vault, kek, { freshSession: true })
       toast('Password reset. Your files are safe.', 'success')
       navigate('/app')
     } catch (err) {

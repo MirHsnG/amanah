@@ -30,6 +30,33 @@ export async function unwrapKey(privEnc: CryptoKey, wrapped: Uint8Array): Promis
   return key
 }
 
+/** Shamir shares are x (1 byte) || y (32 bytes). */
+export const SHARE_BYTES = 33
+
+/**
+ * Wrap one Shamir share for an approver or requester (SDS 5.8). Same RSA-OAEP
+ * SHA-256 parameters as wrapKey; a separate helper because a share is 33 bytes
+ * and wrapKey only accepts a 32-byte file key.
+ */
+export async function wrapShare(publicEnc: CryptoKey, share: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  if (share.length !== SHARE_BYTES) throw new CryptoError('bad_key', 'share must be 33 bytes')
+  return new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, publicEnc, buf(share)))
+}
+
+export async function unwrapShare(privEnc: CryptoKey, wrapped: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  let share: Uint8Array<ArrayBuffer>
+  try {
+    share = new Uint8Array(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, privEnc, buf(wrapped)))
+  } catch {
+    throw new CryptoError('unwrap_failed')
+  }
+  if (share.length !== SHARE_BYTES) {
+    share.fill(0)
+    throw new CryptoError('unwrap_failed')
+  }
+  return share
+}
+
 const folderAad = (folderId: string) => `amanah/v1/folder/${folderId}`
 
 export async function encryptFolderName(vaultKey: CryptoKey, folderId: string, name: string): Promise<EncBlob> {
