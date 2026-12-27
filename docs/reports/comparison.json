@@ -1,0 +1,26 @@
+{
+  "cases": [
+    ["Dropbox, 2012 breach", "Credential security matters"],
+    ["MEGA, 2022 (ETH Zurich)", "E2EE must be implemented correctly"],
+    ["Firefox Send, 2020", "Encrypted sharing carries abuse risk"]
+  ],
+  "security_table": [
+    ["Product", "E2EE by default", "Signed files", "2FA", "Limited links", "Activity log"],
+    ["Google Drive", "Enterprise plans only", "Not documented", "Optional", "Expiry (work accounts)", "Yes"],
+    ["Dropbox", "Opt-in team folders", "Not documented", "Optional", "Expiry (paid)", "Yes"],
+    ["MEGA", "Yes", "Not documented", "Optional", "Expiry (paid)", "Sessions only"],
+    ["Tresorit", "Yes", "Not documented", "Optional", "Expiry + open limit", "Yes"],
+    ["Proton Drive", "Yes", "Yes", "Optional", "Expiry", "Business plans"],
+    ["Amanah", "Yes", "Yes, verified", "Mandatory", "Expiry, limit, one-time", "Hash-chained"]
+  ],
+  "privacy_table": [
+    ["Product", "Data export", "Account erasure", "Retention after deletion"],
+    ["Google Drive", "Yes (Takeout)", "Self-service", "About 2 months; backups 6"],
+    ["Dropbox", "Files + data request", "Self-service", "Files deleted from day 30"],
+    ["MEGA", "Files only documented", "Self-service", "Account data 12 months"],
+    ["Tresorit", "Files only documented", "Self-service", "Session history 90 days"],
+    ["Proton Drive", "Files only documented", "Self-service", "Encrypted backups 30 days"],
+    ["Amanah", "ZIP incl. decrypted files", "Crypto-shredding", "Keys destroyed at once"]
+  ],
+  "table_note": "Vendor help-centre documentation, accessed 27 Dec 2026; plan limits simplified. Full table and references [10]-[42] in the report, chapter 2."
+}

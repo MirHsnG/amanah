@@ -16,7 +16,9 @@ mkdirSync(out, { recursive: true })
 const blocks = []
 for (const f of readdirSync(reports).filter((n) => n.endsWith('.md'))) {
   const text = readFileSync(join(reports, f), 'utf8').replace(/\r\n/g, '\n')
-  for (const m of text.matchAll(/```mermaid\n([\s\S]*?)```/g)) blocks.push({ file: f, src: m[1].trim() })
+  // Slide diagrams use a large font so they stay readable from the back of a room.
+  const large = f === 'deck-diagrams.md'
+  for (const m of text.matchAll(/```mermaid\n([\s\S]*?)```/g)) blocks.push({ file: f, src: m[1].trim(), large })
 }
 const mermaidJs = join(here, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js')
 
@@ -40,14 +42,17 @@ await page.evaluate(() =>
 let ok = 0
 const failed = []
 for (const [i, b] of blocks.entries()) {
-  const name = createHash('sha1').update(b.src).digest('hex').slice(0, 12) + '.png'
+  const name = createHash('sha1').update(b.src).digest('hex').slice(0, 12) + (b.large ? '-lg' : '') + '.png'
   const target = join(out, name)
   if (existsSync(target)) { ok++; continue }
   try {
-    await page.evaluate(async ({ src, id }) => {
+    await page.evaluate(async ({ src, id, large }) => {
+      window.mermaid.initialize({ startOnLoad: false, theme: 'base', securityLevel: 'strict', flowchart: { htmlLabels: false },
+        themeVariables: { primaryColor: '#EEF4FF', primaryBorderColor: '#2F6BFF', primaryTextColor: '#0B0B0F', lineColor: '#4B5563',
+          fontFamily: 'Segoe UI, Arial, sans-serif', fontSize: large ? '26px' : '15px' } })
       const { svg } = await window.mermaid.render(id, src)
       document.getElementById('c').innerHTML = svg
-    }, { src: b.src, id: `d${i}` })
+    }, { src: b.src, id: `d${i}`, large: b.large })
     await page.locator('#c').screenshot({ path: target })
     ok++
   } catch (e) {
