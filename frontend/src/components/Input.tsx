@@ -6,9 +6,11 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string
   error?: string
   icon?: LucideIcon
+  /** Classes for the <input> itself (className styles the wrapper). */
+  inputClassName?: string
 }
 
-export function Input({ label, error, icon: Icon, className, id, ...rest }: InputProps) {
+export function Input({ label, error, icon: Icon, className, inputClassName, id, ...rest }: InputProps) {
   const autoId = useId()
   const inputId = id ?? autoId
   return (
@@ -24,7 +26,7 @@ export function Input({ label, error, icon: Icon, className, id, ...rest }: Inpu
           id={inputId}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${inputId}-err` : undefined}
-          className={cn('field', Icon && 'pl-9', error && 'border-danger focus:border-danger focus:ring-danger/20')}
+          className={cn('field', Icon && 'pl-9', error && 'border-danger focus:border-danger focus:ring-danger/20', inputClassName)}
           {...rest}
         />
       </div>

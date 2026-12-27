@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import {
+  ALLOWED_EXTENSIONS,
   aesEcbEncryptBlocks,
   blankPdfInfo,
   caesarBreak,
@@ -30,14 +31,81 @@ describe('filetype', () => {
   })
 
   it('FR-FILE-08: real PDF ok, png named .jpg mismatches, text ok', () => {
-    expect(detectType(utf8('%PDF-1.7\n...'), 'a.pdf')).toMatchObject({ ok: true, detected: 'pdf' })
-    const png = detectType(hex('89504E470D0A1A0A0000'), 'photo.jpg')
-    expect(png.ok).toBe(false)
-    expect(png.detected).toBe('png')
+    expect(detectType(utf8('%PDF-1.7\n...'), 'a.pdf').ok).toBe(true)
+    expect(detectType(hex('89504E470D0A1A0A0000'), 'photo.jpg').ok).toBe(false)
     expect(detectType(utf8('a,b\n1,2'), 'x.csv').ok).toBe(true)
     expect(detectType(new Uint8Array([0x61, 0, 0x62]), 'x.txt').ok).toBe(false)
-    expect(detectType(hex('504B03040000'), 'doc.docx').ok).toBe(true)
-    expect(detectType(hex('0102030405'), 'thing.xyz').ok).toBe(true)
+  })
+})
+
+/** A minimal ZIP whose first entry is `name` (enough for the signature checks). */
+function zipWith(name: string): Uint8Array {
+  const header = new Uint8Array(30)
+  header.set([0x50, 0x4b, 0x03, 0x04])
+  return new Uint8Array([...header, ...utf8(name), ...utf8('payload')])
+}
+
+const VALID: Record<string, Uint8Array> = {
+  pdf: utf8('%PDF-1.4\n'),
+  docx: zipWith('[Content_Types].xml'),
+  xlsx: zipWith('[Content_Types].xml'),
+  pptx: zipWith('[Content_Types].xml'),
+  odt: zipWith('mimetype'),
+  ods: zipWith('mimetype'),
+  odp: zipWith('mimetype'),
+  txt: utf8('hello'),
+  csv: utf8('a,b'),
+  md: utf8('# title'),
+  rtf: utf8('{\\rtf1 hi}'),
+  jpg: hex('FFD8FFE000104A464946'),
+  jpeg: hex('FFD8FFE000104A464946'),
+  png: hex('89504E470D0A1A0A'),
+  gif: utf8('GIF89a'),
+  webp: new Uint8Array([...utf8('RIFF'), 0, 0, 0, 0, ...utf8('WEBPVP8 ')]),
+  mp3: utf8('ID3\x03'),
+  wav: new Uint8Array([...utf8('RIFF'), 0, 0, 0, 0, ...utf8('WAVEfmt ')]),
+  mp4: new Uint8Array([0, 0, 0, 0x18, ...utf8('ftypmp42')]),
+  webm: hex('1A45DFA39F4286'),
+  zip: zipWith('notes.txt'),
+}
+
+describe('file-type allowlist (D-22)', () => {
+  it('FR-FILE-03: every allowed type is accepted with a valid signature', () => {
+    for (const ext of ALLOWED_EXTENSIONS) {
+      expect(VALID[ext], ext).toBeDefined()
+      expect(detectType(VALID[ext], `file.${ext}`).ok, ext).toBe(true)
+    }
+  })
+
+  it('FR-FILE-03: every allowed type is refused with a mismatched signature', () => {
+    const junk = new Uint8Array([0x00, 0x01, 0x02, 0x03, 0xfe, 0xff, 0x00, 0x00, 0x10, 0x20, 0x30, 0x40])
+    for (const ext of ALLOWED_EXTENSIONS) {
+      expect(detectType(junk, `file.${ext}`).ok, ext).toBe(false)
+    }
+    // A plain ZIP renamed .docx lacks [Content_Types].xml.
+    expect(detectType(zipWith('notes.txt'), 'report.docx').ok).toBe(false)
+  })
+
+  it('FR-FILE-03/INV-11: unknown types are refused (fail closed)', () => {
+    const r = detectType(hex('0102030405'), 'thing.xyz')
+    expect(r.ok).toBe(false)
+    expect(r.reason).toMatch(/Allowed:/)
+    expect(detectType(utf8('hello'), 'noextension').ok).toBe(false)
+  })
+
+  it('FR-FILE-03: dangerous types are refused even when renamed', () => {
+    const mz = new Uint8Array([0x4d, 0x5a, 0x90, 0x00, ...new Array(60).fill(0)])
+    for (const name of ['invoice.pdf', 'photo.jpg', 'notes.txt', 'setup.exe']) {
+      expect(detectType(mz, name)).toMatchObject({ ok: false, blocked: true })
+    }
+    expect(detectType(hex('7F454C46020101'), 'readme.txt').blocked).toBe(true)
+    for (const ext of ['exe', 'dll', 'msi', 'bat', 'cmd', 'ps1', 'vbs', 'js', 'jar', 'sh', 'apk', 'scr', 'com', 'lnk', 'hta', 'iso', 'docm', 'xlsm', 'pptm']) {
+      expect(detectType(utf8('echo hi'), `x.${ext}`), ext).toMatchObject({ ok: false, blocked: true })
+    }
+  })
+
+  it('FR-FILE-03: archives are accepted with a warning', () => {
+    expect(detectType(zipWith('a.txt'), 'bundle.zip').warning).toMatch(/hide other files/)
   })
 })
 

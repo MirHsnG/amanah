@@ -1,3 +1,4 @@
+import { ALLOWED_TYPES_MESSAGE } from '../../crypto'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, XCircle } from 'lucide-react'
@@ -100,8 +101,12 @@ export function UploadModal({ target, onClose }: { target: UploadTarget | null; 
           multiple={target?.kind !== 'version'}
           hint={`Encrypted in your browser before upload. Up to ${formatBytes(MAX_FILE_BYTES)} per file.`}
         />
+        <p className="mt-2 text-xs text-muted">{ALLOWED_TYPES_MESSAGE}</p>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Toggle checked={strip} onChange={setStrip} label="Strip metadata (EXIF/GPS)" disabled={busy} />
+          <div>
+            <Toggle checked={strip} onChange={setStrip} label="Remove hidden metadata" disabled={busy} />
+            <p className="mt-1 pl-[3.25rem] text-xs text-muted">Camera details and GPS location in JPEG, PNG and WebP photos; author and title in PDFs.</p>
+          </div>
           {target?.kind === 'new' && (
             <label className="flex items-center gap-2 text-sm text-body">
               Classification

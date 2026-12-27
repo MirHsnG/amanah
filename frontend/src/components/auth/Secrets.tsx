@@ -26,7 +26,7 @@ export function CodeField({ value, onChange, label = '6-digit code' }: { value: 
       placeholder="123456"
       value={value}
       onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-      className="font-mono tracking-widest"
+      inputClassName="font-mono tracking-[0.3em]"
     />
   )
 }
@@ -47,7 +47,7 @@ export function CodeOrBackupField({
   return (
     <div className="space-y-2">
       {backup ? (
-        <Input label="Backup code" autoComplete="off" value={value} onChange={(e) => update(e.target.value)} className="font-mono" />
+        <Input label="Backup code" autoComplete="off" value={value} onChange={(e) => update(e.target.value)} inputClassName="font-mono" />
       ) : (
         <CodeField value={value} onChange={(v) => update(v)} />
       )}

@@ -196,7 +196,7 @@ const malicious: Attack = {
   id: 'malicious',
   title: 'Malicious upload',
   what: 'A Windows executable renamed invoice.pdf.',
-  defence: 'Magic-byte type check before encryption, and again after decryption for crafted clients (FR-FILE-03).',
+  defence: 'File-type allowlist: only listed types whose first bytes match are accepted; executables are refused even when renamed. Checked before encryption and again after decryption. Type hygiene, not malware scanning: the server only sees ciphertext (FR-FILE-03, FR-FILE-08, D-22, D-08).',
   async run(api, log) {
     const bytes = new Uint8Array(64)
     bytes[0] = 0x4d // 'M'

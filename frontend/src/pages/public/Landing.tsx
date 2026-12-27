@@ -23,7 +23,7 @@ import { Button, Dropzone, FileIcon, GlassCard, Pill, Toggle } from '../../compo
 import { LinkResult } from '../../components/sharing/LinkResult'
 import { ApiError, errorText } from '../../api/client'
 import { createQuick } from '../../api/public'
-import { detectType, stripMetadata } from '../../crypto'
+import { ALLOWED_TYPES_MESSAGE, detectType, stripMetadata } from '../../crypto'
 import { createQuickShare, QUICK_MAX_BYTES } from '../../sharing/quick'
 import { formatBytes } from '../../lib/format'
 
@@ -45,7 +45,7 @@ function QuickShareCard() {
   const [error, setError] = useState('')
   const [url, setUrl] = useState<string | null>(null)
   const [cleaned, setCleaned] = useState<string | null>(null)
-  // Only JPEG, PNG and PDF can be cleaned in the browser (FR-FILE-04).
+  // Only JPEG, PNG, WebP and PDF can be cleaned in the browser (FR-FILE-04).
   const cleanable = file ? CLEANABLE.has(file.type) : false
 
   function pick(f: File | undefined) {
@@ -130,7 +130,10 @@ function QuickShareCard() {
               </button>
             </div>
           ) : (
-            <Dropzone onFiles={(f) => pick(f[0])} hint="One file, up to 10 MB, encrypted before upload" />
+            <>
+              <Dropzone onFiles={(f) => pick(f[0])} hint="One file, up to 10 MB, encrypted before upload" />
+              <p className="mt-2 text-center text-[11px] text-muted">{ALLOWED_TYPES_MESSAGE}</p>
+            </>
           )}
 
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -177,7 +180,7 @@ function QuickShareCard() {
   )
 }
 
-const CLEANABLE = new Set(['image/jpeg', 'image/png', 'application/pdf'])
+const CLEANABLE = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
 
 function Hero() {
   return (

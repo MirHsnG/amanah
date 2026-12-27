@@ -176,7 +176,7 @@ export default function AttackLab() {
               {c.result?.tables?.map((t) => <RawTable key={t.table} t={t} />)}
               {c.result && a.id === 'insider' && <p className="text-xs italic text-muted">Only ciphertext, hashes and wrapped keys</p>}
               {c.result?.blocked && a.manualStep && <p className="text-sm font-medium text-amber-700">{a.manualStep}</p>}
-              <p className="text-xs text-muted">
+              <p className="text-xs text-body">
                 <span className="font-semibold text-ink">Defence:</span> {a.defence}
               </p>
               {c.result && (

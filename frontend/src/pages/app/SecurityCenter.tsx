@@ -349,8 +349,8 @@ function Signins() {
               </p>
             </div>
             {s.event === 'signin_success' && (
-              <Button size="sm" variant="ghost" onClick={() => setTarget(s)}>
-                This wasn't me
+              <Button size="sm" variant="outline" className="border-red-200 text-danger hover:bg-red-50" onClick={() => setTarget(s)}>
+                This wasn&apos;t me
               </Button>
             )}
           </li>

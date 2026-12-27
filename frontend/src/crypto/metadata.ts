@@ -98,7 +98,7 @@ export async function stripMetadata(file: File): Promise<StripResult> {
   const original = new Uint8Array(await file.arrayBuffer())
   let result: StripResult = { bytes: original, stripped: false }
   try {
-    if (file.type === 'image/jpeg' || file.type === 'image/png') {
+    if (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp') {
       const re = await reencodeImage(file)
       result = re
         ? { bytes: re, stripped: true, note: 'Image re-encoded; EXIF and GPS removed' }

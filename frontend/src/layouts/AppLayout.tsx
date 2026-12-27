@@ -30,6 +30,8 @@ import {
   UserRound,
   Users2,
   type LucideIcon,
+  Menu,
+  X,
 } from 'lucide-react'
 import { Logo } from '../components/Logo'
 import { Button } from '../components/Button'
@@ -293,34 +295,65 @@ function Shell() {
   const isAdmin = user?.role === 'admin'
   const waiting = useWaitingApprovals()
   const [hoodOn, setHoodOn] = useState(loadHoodPref)
+  const [navOpen, setNavOpen] = useState(false)
 
   function setHood(on: boolean) {
     setHoodOn(on)
     saveHoodPref(on)
   }
 
+  const sidebar = (
+    <>
+      <Logo to="/app" className="mb-6 px-2" />
+      <nav className="flex-1 space-y-4 overflow-y-auto" aria-label="Main">
+        <NavGroup items={mainNav.map((n) => (n.to === '/app/approvals' ? { ...n, badge: waiting } : n))} />
+        <hr className="border-slate-200" />
+        <NavGroup items={accountNav} />
+        {isAdmin && (
+          <>
+            <hr className="border-slate-200" />
+            <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Admin</p>
+            <NavGroup items={adminNav} />
+          </>
+        )}
+      </nav>
+      <StorageBar />
+    </>
+  )
+
   return (
     <div className="relative flex min-h-screen">
       <Background />
-      <aside className="glass sticky top-0 m-3 hidden h-[calc(100vh-1.5rem)] w-60 shrink-0 flex-col p-4 lg:flex">
-        <Logo to="/app" className="mb-6 px-2" />
-        <nav className="flex-1 space-y-4 overflow-y-auto" aria-label="Main">
-          <NavGroup items={mainNav.map((n) => (n.to === '/app/approvals' ? { ...n, badge: waiting } : n))} />
-          <hr className="border-slate-200" />
-          <NavGroup items={accountNav} />
-          {isAdmin && (
-            <>
-              <hr className="border-slate-200" />
-              <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Admin</p>
-              <NavGroup items={adminNav} />
-            </>
-          )}
-        </nav>
-        <StorageBar />
-      </aside>
+      <aside className="glass sticky top-3 m-3 hidden h-[calc(100vh-1.5rem)] w-60 shrink-0 flex-col p-4 lg:flex">{sidebar}</aside>
+
+      {/* Below 1024px the sidebar becomes a slide-in panel (NFR-USE-01: usable at 768px). */}
+      {navOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <div className="absolute inset-0 bg-ink/30 backdrop-blur-sm" onClick={() => setNavOpen(false)} aria-hidden="true" />
+          <aside className="relative m-3 flex w-64 flex-col rounded-2xl bg-white p-4 shadow-glass" onClick={(e) => (e.target as HTMLElement).closest('a') && setNavOpen(false)}>
+            <button
+              type="button"
+              onClick={() => setNavOpen(false)}
+              aria-label="Close menu"
+              className="absolute right-3 top-3 rounded-lg p-1 text-muted hover:bg-slate-100"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {sidebar}
+          </aside>
+        </div>
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass sticky top-3 z-20 mx-3 mt-3 flex items-center gap-3 px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() => setNavOpen(true)}
+            aria-label="Open menu"
+            className="-ml-1 rounded-lg p-1.5 text-ink hover:bg-slate-100 lg:hidden"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
           <TopSearch />
           <div className="ml-auto flex items-center gap-3">
             <UploadButton />

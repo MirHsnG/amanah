@@ -38,21 +38,21 @@ export interface UploadOptions {
 
 export class UploadRefused extends Error {}
 
-const STRIPPABLE = new Set(['image/jpeg', 'image/png', 'application/pdf'])
+const STRIPPABLE = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
 
 /** Read and check one file; returns the bytes that will be encrypted. */
 async function prepare(file: File, stripMeta: boolean, onStage?: UploadOptions['onStage']) {
   onStage?.('Checking')
   if (file.size > MAX_FILE_BYTES) throw new UploadRefused(`Too large: the limit is ${formatBytes(MAX_FILE_BYTES)}`)
   let bytes = new Uint8Array(await file.arrayBuffer())
-  // Magic bytes, not the extension, decide (FR-FILE-03).
+  // Allowlisted extension AND matching signature (FR-FILE-03, D-22).
   const check = detectType(bytes, file.name)
   if (!check.ok) throw new UploadRefused(check.reason ?? 'File type not allowed')
-  let note: string | undefined
+  let note: string | undefined = check.warning
   if (stripMeta && STRIPPABLE.has(file.type)) {
     const res = await stripMetadata(file)
     if (res.stripped) bytes = res.bytes
-    note = res.note
+    note = [check.warning, res.note].filter(Boolean).join(' ')
   }
   return { bytes, note }
 }

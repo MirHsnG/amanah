@@ -15,7 +15,6 @@ import {
   Share2,
   Tag,
   Trash2,
-  Upload,
   Users2,
 } from 'lucide-react'
 import {
@@ -238,7 +237,7 @@ export default function MyFiles() {
         <Users2 className="h-3.5 w-3.5" /> {n}
       </span>
     ) : (
-      <span className="inline-flex items-center gap-1 text-xs text-muted">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted">
         <Lock className="h-3.5 w-3.5" /> Only you
       </span>
     )
@@ -256,8 +255,12 @@ export default function MyFiles() {
         </div>
       ),
     },
-    { key: 'size', header: 'Size', render: (it) => (it.kind === 'folder' ? '-' : formatBytes(sizeOf(it))) },
-    { key: 'modified', header: view === 'trash' ? 'Deleted' : 'Modified', render: (it) => formatDate(it.kind === 'file' && it.row.deleted_at ? it.row.deleted_at : modifiedOf(it)) },
+    { key: 'size', header: 'Size', render: (it) => <span className="whitespace-nowrap">{it.kind === 'folder' ? '–' : formatBytes(sizeOf(it))}</span> },
+    {
+      key: 'modified',
+      header: view === 'trash' ? 'Deleted' : 'Modified',
+      render: (it) => <span className="whitespace-nowrap">{formatDate(it.kind === 'file' && it.row.deleted_at ? it.row.deleted_at : modifiedOf(it))}</span>,
+    },
     { key: 'class', header: 'Classification', render: (it) => (it.kind === 'file' ? <ClassificationBadge level={it.row.classification} /> : null) },
     { key: 'shared', header: 'Sharing', render: shareMark },
     {
@@ -293,6 +296,7 @@ export default function MyFiles() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
+          {(view === 'trash' || crumbs.length > 0) && (
           <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1 text-sm text-muted">
             <button type="button" className="hover:text-ink" onClick={() => ui.setCurrentFolder(null)}>
               My Files
@@ -313,6 +317,7 @@ export default function MyFiles() {
               </>
             )}
           </nav>
+          )}
           <h1 className="text-2xl">{view === 'trash' ? 'Trash' : crumbs.length ? folderNames.get(crumbs[crumbs.length - 1].id) ?? 'Folder' : 'My Files'}</h1>
           {query && <p className="text-sm text-muted">Results for “{ui.query}” across all folders</p>}
         </div>
@@ -361,9 +366,6 @@ export default function MyFiles() {
             <>
               <Button variant="outline" icon={<FolderPlus className="h-4 w-4" />} onClick={() => setDialog({ kind: 'newFolder' })}>
                 New folder
-              </Button>
-              <Button icon={<Upload className="h-4 w-4" />} onClick={() => ui.openUpload({ kind: 'new', folderId })}>
-                Upload
               </Button>
             </>
           )}
