@@ -422,6 +422,7 @@ Base path `/api`. JSON unless noted. Errors: `{"error": {"code": "snake_case", "
 | GET `/public/links/{id}/info` | `{has_password, link_salt}`; unknown ids get a fake stable salt and `has_password: false` | – |
 | POST `/public/links/{id}/open` | `{access_token}` → `{kind, file_id, version_id, wrapped_key?, wrap_iv?, meta_ct, meta_iv, content_iv, content_sha256, meta_sha256, signature?, signer?: {id, name, public_sign_key}, expires_at, downloads_left}`; any failure → identical 404 | `link_opened` |
 | POST `/public/links/{id}/download` | `{access_token}` → ciphertext stream; increments `downloads`; `one_time` revokes after | `link_downloaded` |
+| POST `/public/links/{id}/integrity-failure` | `{access_token, reason}`; same proof as open (D-15) | `integrity_failure` |
 | POST `/public/quick` (multipart) | `meta` = `{file_id, version_id, content_iv, meta_iv, meta_ct, access_hash, expires_in_hours ≤ 168, max_downloads ≤ 10}` + `blob` ≤ 10 MB → `{id}` | `quick_share_created` |
 
 Access tokens travel only in POST bodies, never in URLs or logs.
@@ -555,6 +556,13 @@ Each phase ends with tests passing and something demo-able. Update `docs/STATUS.
 | D-12 | Not-found instead of forbidden for denied resources | Does not confirm existence to unauthorised users |
 | D-13 | Client-generated UUIDv4 ids for files/versions/folders | Ids are needed in AAD and manifests before upload; server enforces uniqueness |
 | D-14 | Trust-on-first-use fingerprint pinning in localStorage | Detects a server swapping public keys without a full PKI |
+| D-15 | Public `POST /public/links/{id}/integrity-failure` with the access token | Visitors' browsers can report tampering too (INV-06) |
+| D-16 | Restricted: no shares or links even for the owner, enforced in `access.py` | One decision point for FR-APR-02 |
+| D-17 | Attack Lab raw-rows values truncated to 24 chars | Shows the insider view without handing out usable ciphertext (INV-10) |
+| D-18 | CLI-created admins stay `pending_2fa` until they verify TOTP on the web | No activation without a verified code (INV-08) |
+| D-19 | Audit lock held until the caller's transaction ends | Prevents duplicate `seq` and chain forks |
+| D-20 | Rotation multipart: one `meta` part + one `blobs` part per version (filename = version id), epoch check | Atomic, race-safe rotation |
+| D-21 | Audit entries not auto-pruned; retention by export + anchored new chain | Pruning would break contiguity checks (deviation from FR-PRV-05) |
 
 New decisions go in `docs/decisions/D-NN-short-name.md` (context, decision, consequences) and in this table.
 
@@ -565,3 +573,4 @@ New decisions go in `docs/decisions/D-NN-short-name.md` (context, decision, cons
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-27 | 1.0 | First version. |
+| 2026-12-27 | 1.1 | Added decisions D-15 to D-21 made during implementation; public integrity-failure endpoint (9.7). |
