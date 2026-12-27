@@ -28,3 +28,16 @@ Thumbs.db
 # End-to-end test output
 tools/e2e/test-results/
 tools/e2e/playwright-report/
+
+# Submission deliverables and their generators are kept locally, not in the repo
+deliverables/
+docs/reports/
+docs/assets/
+docs/REPORTS.md
+docs/project-info.md
+docs/*.docx
+tools/reports/
+tools/brochure/
+tools/video/
+tools/e2e/render-diagrams.mjs
+tools/e2e/tests/ecb-figure.spec.ts

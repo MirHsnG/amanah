@@ -1,6 +1,0 @@
-Amanah: Zero-Knowledge Secure File Sharing System
-CS-484 Information Security, NUST SEECS (Fall 2026)
-Hasan Anser (422023), Muhammad Abdullah Masood (404593)
-
-GitHub repository:
-https://github.com/MirHsnG/amanah

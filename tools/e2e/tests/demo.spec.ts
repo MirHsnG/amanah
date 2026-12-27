@@ -1,12 +1,12 @@
 // Runs against the seeded demo data: Attack Lab, tamper detection, and the
-// screenshots used in the report and slides (deliverables/figures).
+// page screenshots (written to test-results/screens, set E2E_SCREENS=1).
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { logIn, type Account } from './flows'
 
-const FIG = resolve(dirname(fileURLToPath(import.meta.url)), '../../../deliverables/figures')
+const FIG = resolve(dirname(fileURLToPath(import.meta.url)), '../test-results/screens')
 
 function demoAccount(user: string): Account {
   const text = readFileSync(join(process.env.E2E_DATA_DIR!, 'demo-credentials.txt'), 'utf8')

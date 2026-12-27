@@ -1,4 +1,4 @@
-<p align="center"><img src="deliverables/figures/logo.png" width="84" alt="Amanah logo"></p>
+<p align="center"><img src="docs/images/logo.png" width="84" alt="Amanah logo"></p>
 
 <h1 align="center">Amanah</h1>
 
@@ -9,11 +9,9 @@ Files are encrypted and signed in the browser before upload, so the server store
 <a href="https://github.com/MirHsnG/amanah/actions/workflows/ci.yml"><img src="https://github.com/MirHsnG/amanah/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
-![Amanah landing page with anonymous Quick Share](deliverables/figures/landing.png)
+![Amanah landing page with anonymous Quick Share](docs/images/landing.png)
 
 Amanah (أمانة) means "a trust held in safe keeping". CS-484 Information Security project, NUST SEECS, Fall 2026.
-
-**Demo video:** see the link in [`docs/project-info.md`](docs/project-info.md) (added after upload) · **Deliverables:** [report](deliverables/Amanah-Project-Report.pdf), [presentation](deliverables/Amanah-Presentation.pdf), [brochure](deliverables/Amanah-Brochure-screen.pdf), [risk register](deliverables/Amanah-Risk-Register.xlsx)
 
 ## Features
 
@@ -28,7 +26,7 @@ Amanah (أمانة) means "a trust held in safe keeping". CS-484 Information Sec
 
 ## How the security works
 
-![Key hierarchy](deliverables/figures/diagrams/6e50c22cef0f-lg.png)
+![Key hierarchy](docs/images/key-hierarchy.png)
 
 1. The password is stretched with PBKDF2 (600,000 rounds, random salt) and split with HKDF into an **auth key** and a **key-encryption key (KEK)**.
 2. The server receives only the auth key and stores it as an Argon2id hash. The auth key is password-equivalent for sign-in step 1 (decision D-23), so a TOTP code is always required as step 2.
@@ -79,9 +77,8 @@ Create the first admin from the command line: `uv run amanah create-admin --emai
 ```
 backend/     FastAPI app: routers, services (access control, audit chain, sessions...), models, tests
 frontend/    React app: src/crypto (all file cryptography), vault, pages, components
-tools/       e2e (Playwright), reports (report/deck/XLSX generators), brochure, video
-docs/        SRS, SDS, WORKFLOW, REPORTS, decision records, report sources
-deliverables/ report, presentation, brochure, risk register, demo script, Q&A sheet
+tools/e2e/   end-to-end tests (Playwright, Microsoft Edge)
+docs/        requirements (SRS), design (SDS), screens and flows (WORKFLOW), decision records
 ```
 
 ## Tests and checks
@@ -92,7 +89,7 @@ cd frontend; npm test; npm run lint; npm run typecheck
 cd tools/e2e; npm install; npx playwright test      # needs the frontend built
 ```
 
-Latest results (see [docs/reports/metrics.md](docs/reports/metrics.md)): 108 backend tests (91% line coverage), 85 frontend unit tests, 8 end-to-end tests, 12 of 12 simulated attacks blocked or detected; pip-audit and npm audit report no known vulnerabilities.
+Latest results: 108 backend tests (91% line coverage), 85 frontend unit tests, 8 end-to-end tests, 12 of 12 simulated attacks blocked or detected; pip-audit and npm audit report no known vulnerabilities.
 
 ## Limitations
 
@@ -105,7 +102,7 @@ Latest results (see [docs/reports/metrics.md](docs/reports/metrics.md)): 108 bac
 
 ## Documentation
 
-- [Requirements (SRS)](docs/SRS.md) · [Design (SDS)](docs/SDS.md) · [Decision records](docs/decisions/) · [Screens and flows](docs/WORKFLOW.md) · [Deliverables spec](docs/REPORTS.md)
+- [Requirements (SRS)](docs/SRS.md) · [Design (SDS)](docs/SDS.md) · [Decision records](docs/decisions/) · [Screens and flows](docs/WORKFLOW.md)
 - [Security policy](SECURITY.md)
 
 ## Team

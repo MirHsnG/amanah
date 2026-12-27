@@ -46,9 +46,8 @@ Background jobs (no Celery): an asyncio task started in the FastAPI lifespan run
 ```
 amanah/                       (repo root)
 ├─ README.md
-├─ docs/  SRS.md  SDS.md  WORKFLOW.md  REPORTS.md  STATUS.md  project-info.md  decisions/  reports/
-├─ tools/  reports/ (docx, pptx, xlsx generators, traceability)  screens/ (Playwright screenshots)
-├─ deliverables/               final report, deck, risk register, demo script
+├─ docs/  SRS.md  SDS.md  WORKFLOW.md  decisions/  images/
+├─ tools/  e2e/ (Playwright end-to-end tests)
 ├─ backend/
 │  ├─ pyproject.toml          (uv; Python 3.12+)
 │  ├─ alembic.ini, migrations/
@@ -540,7 +539,7 @@ Commands (from `backend/`): `uv run pytest`, `uv run ruff check . && uv run ruff
 
 ## 14. Build phases
 
-Each phase ends with tests passing and something demo-able. Update `docs/STATUS.md` at the end of each.
+Each phase ends with tests passing and something demo-able.
 
 | Phase | Deliverable | Main IDs |
 | --- | --- | --- |
@@ -552,7 +551,7 @@ Each phase ends with tests passing and something demo-able. Update `docs/STATUS.
 | P6 Audit + security | audit chain + verify, activity page, Security Center, alerts, admin dashboard + users | FR-AUD-*, FR-SEC-*, FR-ADM-01..03/05/06 |
 | P7 Showpieces | Attack Lab + demo seed, Crypto Lab, GDPR export + delete | FR-LAB-*, FR-PRV-* |
 | P8 Stretch | Shamir approvals, key rotation, canaries, Playwright | FR-APR-*, FR-SHR-07, FR-ADM-04 |
-| P9 Submission deliverables | everything in `docs/REPORTS.md`, following its global rules G-1..G-9: B1 brochure, R1 report (DOCX + PDF) with R2–R8, risk register (XLSX), P1 deck (PPTX + PDF), P2 demo script, P3 Q&A sheet, GH submission-ready repo, V1 demo video | course weeks 1–2, 10–15 |
+| P9 Submission deliverables | project report, risk register, presentation, demo script, Q&A sheet, brochure and demo video (kept outside the repository); submission-ready repo | course weeks 1–2, 10–15 |
 
 ## 15. Decisions
 
@@ -592,4 +591,5 @@ New decisions go in `docs/decisions/D-NN-short-name.md` (context, decision, cons
 | --- | --- | --- |
 | 2026-12-27 | 1.0 | First version. |
 | 2026-12-27 | 1.1 | Added decisions D-15 to D-21 made during implementation; public integrity-failure endpoint (9.7). |
+| 2026-12-27 | 1.3 | Repository layout: submission deliverables and their generators kept outside the repository. |
 | 2026-12-27 | 1.2 | File-type allowlist in 5.4 (D-22, replaces the blocklist); auth key recorded as password-equivalent for sign-in step 1 (D-23); P9 covers all five submission deliverables. |
