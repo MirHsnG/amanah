@@ -1,0 +1,32 @@
+import { defineConfig } from '@playwright/test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+// A throwaway data folder per run: the real data/ is never touched.
+const dataDir = process.env.E2E_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'amanah-e2e-'))
+const backend = resolve(__dirname, '../../backend')
+const PORT = 8765
+
+export default defineConfig({
+  testDir: './tests',
+  timeout: 120_000,
+  expect: { timeout: 20_000 },
+  workers: 1,
+  reporter: [['list']],
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    // Edge ships with Windows, so no browser download is needed.
+    channel: process.env.E2E_CHANNEL ?? 'msedge',
+    viewport: { width: 1440, height: 900 },
+    acceptDownloads: true,
+  },
+  webServer: {
+    command: `uv run amanah serve --port ${PORT}`,
+    cwd: backend,
+    url: `http://127.0.0.1:${PORT}/api/health`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    env: { AMANAH_DATA_DIR: dataDir, AMANAH_DEMO_MODE: 'true' },
+  },
+})

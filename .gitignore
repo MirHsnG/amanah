@@ -24,3 +24,7 @@ coverage/
 *.mp4
 Thumbs.db
 .DS_Store
+
+# End-to-end test output
+tools/e2e/test-results/
+tools/e2e/playwright-report/
