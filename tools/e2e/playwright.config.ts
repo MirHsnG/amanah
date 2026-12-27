@@ -8,6 +8,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 // A throwaway data folder per run: the real data/ is never touched.
 const dataDir = process.env.E2E_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'amanah-e2e-'))
+// Workers inherit this, so specs can read the seeded demo credentials.
+process.env.E2E_DATA_DIR = dataDir
 const backend = resolve(here, '../../backend')
 const PORT = 8765
 
@@ -25,7 +27,8 @@ export default defineConfig({
     acceptDownloads: true,
   },
   webServer: {
-    command: `uv run amanah serve --port ${PORT}`,
+    // Seed synthetic demo users first (demo mode), then serve the built frontend.
+    command: `uv run amanah seed-demo && uv run amanah serve --port ${PORT}`,
     cwd: backend,
     url: `http://127.0.0.1:${PORT}/api/health`,
     reuseExistingServer: false,
