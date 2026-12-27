@@ -17,5 +17,8 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // The dev laptop has 2 cores (NFR-PERF-01): keep the worker pool small.
+    maxWorkers: 2,
+    testTimeout: 30_000,
   },
 })

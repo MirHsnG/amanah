@@ -47,6 +47,8 @@ async function csrfToken(): Promise<string> {
 export interface RequestOptions {
   method?: string
   body?: unknown
+  /** multipart/form-data body (uploads); the browser sets the boundary header. */
+  form?: FormData
   query?: Record<string, string | number | undefined | null>
   /** Do not fire the global unauthorized handler (e.g. GET /auth/me on boot). */
   quiet401?: boolean
@@ -62,7 +64,8 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
 }
 
 async function raw(path: string, opts: RequestOptions = {}): Promise<Response> {
-  const method = opts.method ?? (opts.body === undefined ? 'GET' : 'POST')
+  const hasBody = opts.body !== undefined || opts.form !== undefined
+  const method = opts.method ?? (hasBody ? 'POST' : 'GET')
   const headers: Record<string, string> = {}
   if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = await csrfToken()
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
@@ -72,7 +75,7 @@ async function raw(path: string, opts: RequestOptions = {}): Promise<Response> {
       method,
       headers,
       credentials: 'same-origin',
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.form ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
     })
   } catch {
     throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.')

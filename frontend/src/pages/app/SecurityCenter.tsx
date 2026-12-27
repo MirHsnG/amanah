@@ -393,7 +393,7 @@ function AlertsList() {
           <li key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <div>
               <p className="text-ink">
-                <Pill tone={a.severity === 'high' ? 'red' : a.severity === 'medium' ? 'amber' : 'gray'} className="mr-2">
+                <Pill tone={a.severity === 'high' ? 'red' : a.severity === 'warning' ? 'amber' : 'blue'} className="mr-2">
                   {a.severity}
                 </Pill>
                 {a.message}

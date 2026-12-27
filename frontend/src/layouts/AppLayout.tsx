@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ackAlert, listAlerts } from '../api/account'
+import { getUsage } from '../api/files'
+import { FilesUiProvider } from '../files/FilesUiProvider'
+import { useFilesUi } from '../files/context'
 import { useVault } from '../vault/useVault'
 import { formatDate } from '../lib/format'
 import {
@@ -216,14 +219,67 @@ function AlertsBell() {
   )
 }
 
+function StorageBar() {
+  const { data } = useQuery({ queryKey: ['usage'], queryFn: getUsage, staleTime: 30_000 })
+  const used = data?.used ?? 0
+  const quota = data?.quota ?? 0
+  const pct = quota ? Math.min(100, Math.round((used / quota) * 100)) : 0
+  return (
+    <div className="mt-4 rounded-xl bg-primary-50 p-3">
+      <div className="mb-2 flex justify-between text-xs">
+        <span className="font-medium text-ink">Storage</span>
+        <span className="text-muted">{pct}%</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.max(pct, used ? 2 : 0)}%` }} />
+      </div>
+      <p className="mt-2 text-xs text-muted">{data ? `${formatBytes(used)} of ${formatBytes(quota)} (ciphertext)` : 'Loading…'}</p>
+    </div>
+  )
+}
+
+function TopSearch() {
+  const { query, setQuery } = useFilesUi()
+  const navigate = useNavigate()
+  return (
+    <div className="relative max-w-md flex-1">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+      <input
+        type="search"
+        placeholder="Search your files"
+        aria-label="Search files"
+        className="field pl-9"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !window.location.pathname.startsWith('/app/shared')) navigate('/app')
+        }}
+      />
+    </div>
+  )
+}
+
+function UploadButton() {
+  const { openUpload } = useFilesUi()
+  return (
+    <Button icon={<Upload className="h-4 w-4" />} onClick={() => openUpload()}>
+      Upload
+    </Button>
+  )
+}
+
 export function AppLayout() {
+  return (
+    <FilesUiProvider>
+      <Shell />
+    </FilesUiProvider>
+  )
+}
+
+function Shell() {
   const { user } = useVault()
   const isAdmin = user?.role === 'admin'
   const [hoodOn, setHoodOn] = useState(loadHoodPref)
-  const toast = useToast()
-  const used = 48 * 1024 * 1024
-  const quota = 1024 * 1024 * 1024
-  const pct = Math.round((used / quota) * 100)
 
   function setHood(on: boolean) {
     setHoodOn(on)
@@ -247,30 +303,14 @@ export function AppLayout() {
             </>
           )}
         </nav>
-        <div className="mt-4 rounded-xl bg-primary-50 p-3">
-          <div className="mb-2 flex justify-between text-xs">
-            <span className="font-medium text-ink">Storage</span>
-            <span className="text-muted">{pct}%</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-            <div className={cn('h-full rounded-full bg-primary', 'w-[5%]')} />
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            {formatBytes(used)} of {formatBytes(quota)}
-          </p>
-        </div>
+        <StorageBar />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass sticky top-3 z-20 mx-3 mt-3 flex items-center gap-3 px-4 py-2.5">
-          <div className="relative max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input type="search" placeholder="Search your files" aria-label="Search files" className="field pl-9" />
-          </div>
+          <TopSearch />
           <div className="ml-auto flex items-center gap-3">
-            <Button icon={<Upload className="h-4 w-4" />} onClick={() => toast('Upload arrives in P4')}>
-              Upload
-            </Button>
+            <UploadButton />
             <div className="hidden items-center gap-1.5 md:flex">
               <Cpu className="h-4 w-4 text-muted" />
               <Toggle checked={hoodOn} onChange={setHood} label="Under the hood" />
