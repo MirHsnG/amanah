@@ -36,6 +36,9 @@ class UploadMeta(Strict):
 
 
 class VersionMeta(Strict):
+    # The key epoch the browser encrypted under: refused if the file was rotated
+    # meanwhile, so nobody adds content under a key that was meant to retire.
+    key_epoch: int = Field(ge=1)
     version_id: Uuid4
     content_iv: Iv
     meta_iv: Iv
@@ -48,6 +51,7 @@ class MoveIn(Strict):
 
 
 class RenameIn(Strict):
+    key_epoch: int = Field(ge=1)
     meta_iv: Iv
     meta_ct: B64Ct
     signature: Signature

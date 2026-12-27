@@ -140,7 +140,10 @@ def get_request(
     requester = db.get(User, req.requester_id)
     assert share is not None  # noqa: S101 - require() checked it
     out["my_share"] = {"x": share.x, "wrapped_share": share.wrapped_share}
+    # Both keys, so the approver's browser can check the requester's fingerprint
+    # before re-wrapping a share for them (a swapped key would leak the share).
     out["requester_public_enc_key"] = requester.public_enc_key if requester else None
+    out["requester_public_sign_key"] = requester.public_sign_key if requester else None
     return out
 
 

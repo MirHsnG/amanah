@@ -128,3 +128,26 @@ def test_shredded_keys_leave_no_residue_in_db_file(app, settings, new_client, cl
         assert (
             db.scalar(select(AuditEntry).where(AuditEntry.event == "account_deleted")) is not None
         )
+
+
+@pytest.mark.covers("FR-SHR-07", "FR-FILE-09")
+def test_stale_epoch_version_refused(app, new_client, clock: Clock) -> None:  # type: ignore[no-untyped-def]
+    alice = register(new_client(), make_user("alice"), clock)
+    row, ef = upload(alice)
+    with app.state.sessionmaker() as db:
+        from app.models import File
+
+        db.get(File, row["id"]).key_epoch = 2  # as after a rotation
+        db.commit()
+    ef2 = dc.encrypt_file(b"v2", "n", "t", row["id"], str(uuid.uuid4()), file_key=ef.file_key)
+    m = dc.upload_meta(alice.user, ef2)
+    vmeta = {
+        "key_epoch": 1,
+        **{k: m[k] for k in ("version_id", "content_iv", "meta_iv", "meta_ct", "signature")},
+    }
+    r = alice.client.post(
+        f"/api/files/{row['id']}/versions",
+        data={"meta": json.dumps(vmeta)},
+        files={"blob": ("b", ef2.content_ct)},
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "stale_epoch"

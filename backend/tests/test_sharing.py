@@ -94,7 +94,10 @@ def test_revoke_and_role_change(trio) -> None:  # type: ignore[no-untyped-def]
     ef2 = dc.encrypt_file(b"v2", "n", "t", row["id"], vid, file_key=ef.file_key)
     m = dc.upload_meta(bob.user, ef2)
     vmeta = json.dumps(
-        {k: m[k] for k in ("version_id", "content_iv", "meta_iv", "meta_ct", "signature")}
+        {
+            "key_epoch": 1,
+            **{k: m[k] for k in ("version_id", "content_iv", "meta_iv", "meta_ct", "signature")},
+        }
     )
 
     def post():

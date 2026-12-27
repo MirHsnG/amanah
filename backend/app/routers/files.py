@@ -45,6 +45,11 @@ def _file(db: Session, file_id: str) -> File | None:
     return db.get(File, file_id) if len(file_id) <= 36 else None
 
 
+def _check_epoch(f: File, key_epoch: int) -> None:
+    if key_epoch != f.key_epoch:
+        raise Conflict("This file's key was rotated. Reload and try again.", code="stale_epoch")
+
+
 def _my_key(db: Session, f: File, user_id: str) -> FileKey | None:
     return db.scalar(select(FileKey).where(FileKey.file_id == f.id, FileKey.user_id == user_id))
 
@@ -239,6 +244,7 @@ def rename(
     f = _file(db, file_id)
     require(db, auth.user, Action.RENAME, f)
     assert f is not None  # noqa: S101
+    _check_epoch(f, body.key_epoch)
     v = db.get(FileVersion, f.current_version_id)
     if v is None:
         raise NotFound()
@@ -275,6 +281,7 @@ def upload_version(
     require(db, auth.user, Action.UPLOAD_VERSION, f)
     assert f is not None and f.owner_id is not None  # noqa: S101
     m = fs.parse_meta(VersionMeta, meta)
+    _check_epoch(f, m.key_epoch)
     if db.get(FileVersion, m.version_id) is not None:
         raise Conflict("That id is already used.", code="duplicate_id")
     stored, content_hash, meta_hash = fs.store_verified_blob(

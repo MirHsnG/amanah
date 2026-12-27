@@ -168,7 +168,12 @@ def test_rename_resigned(alice) -> None:  # type: ignore[no-untyped-def]
     sig = dc.sign_raw(
         alice.user.sign, dc.manifest(row["id"], v["id"], alice.user.id, ef.content_ct, mct)
     )
-    body = {"meta_iv": b64u_encode(miv), "meta_ct": b64u_encode(mct), "signature": b64u_encode(sig)}
+    body = {
+        "key_epoch": 1,
+        "meta_iv": b64u_encode(miv),
+        "meta_ct": b64u_encode(mct),
+        "signature": b64u_encode(sig),
+    }
     assert (
         alice.client.put(
             f"/api/files/{row['id']}/meta", json={**body, "signature": b64u_encode(b"\0" * 64)}
@@ -202,7 +207,10 @@ def test_versions_and_details(alice) -> None:  # type: ignore[no-untyped-def]
         b"v2 content", "doc.txt", "text/plain", row["id"], vid, file_key=ef.file_key
     )
     meta = dc.upload_meta(alice.user, ef2)
-    vmeta = {k: meta[k] for k in ("version_id", "content_iv", "meta_iv", "meta_ct", "signature")}
+    vmeta = {
+        "key_epoch": 1,
+        **{k: meta[k] for k in ("version_id", "content_iv", "meta_iv", "meta_ct", "signature")},
+    }
     r = alice.client.post(
         f"/api/files/{row['id']}/versions",
         data={"meta": json.dumps(vmeta)},
