@@ -103,7 +103,8 @@ export interface LabState {
 export interface RawRows {
   table: string
   columns: string[]
-  rows: unknown[][]
+  /** One object per row, keyed by column name (values truncated by the server). */
+  rows: Record<string, unknown>[]
 }
 
 const u = (id: string) => `/admin/users/${encodeURIComponent(id)}`

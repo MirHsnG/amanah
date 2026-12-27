@@ -1,3 +1,4 @@
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ToastProvider } from './components'
@@ -39,6 +40,7 @@ export default function App() {
       <ToastProvider>
         <VaultProvider>
         <BrowserRouter>
+          <ErrorBoundary>
           <Routes>
             <Route element={<PublicLayout />}>
               <Route index element={<Landing />} />
@@ -70,6 +72,7 @@ export default function App() {
               <Route path="attack-lab" element={<AttackLab />} />
             </Route>
           </Routes>
+          </ErrorBoundary>
         </BrowserRouter>
         </VaultProvider>
       </ToastProvider>

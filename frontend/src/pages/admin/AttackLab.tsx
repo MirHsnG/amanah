@@ -16,6 +16,11 @@ interface CardState {
 
 const idle: CardState = { running: false, lines: [], result: null }
 
+function cellText(v: unknown): string {
+  if (v === null || v === undefined) return 'null'
+  return typeof v === 'object' ? JSON.stringify(v) : String(v)
+}
+
 function RawTable({ t }: { t: RawRows }) {
   return (
     <div className="mt-2 overflow-x-auto">
@@ -33,9 +38,9 @@ function RawTable({ t }: { t: RawRows }) {
         <tbody>
           {t.rows.slice(0, 4).map((r, i) => (
             <tr key={i}>
-              {r.map((v, j) => (
-                <td key={j} className="max-w-[8rem] truncate px-1">
-                  {v === null ? 'null' : String(v)}
+              {t.columns.map((c) => (
+                <td key={c} className="max-w-[8rem] truncate px-1">
+                  {cellText(r[c])}
                 </td>
               ))}
             </tr>
