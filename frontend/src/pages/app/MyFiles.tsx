@@ -13,6 +13,7 @@ import {
   Pencil,
   RotateCcw,
   Share2,
+  Tag,
   Trash2,
   Upload,
   Users2,
@@ -33,6 +34,8 @@ import { RowMenu, type MenuItem } from '../../components/files/RowMenu'
 import { ConfirmModal, MoveModal, PromptModal } from '../../components/files/Dialogs'
 import { DetailsDrawer } from '../../components/files/DetailsDrawer'
 import { ShareModal } from '../../components/sharing/ShareModal'
+import { ClassificationModal } from '../../components/restricted/ClassificationModal'
+import { RotateModal } from '../../components/restricted/RotateModal'
 import * as api from '../../api/files'
 import type { FileRow, Folder } from '../../api/files'
 import { errorText, netStep } from '../../api/client'
@@ -75,6 +78,8 @@ export default function MyFiles() {
   const [detailsId, setDetailsId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [sharing, setSharing] = useState<{ row: FileRow; name: string } | null>(null)
+  const [classifying, setClassifying] = useState<{ row: FileRow; name: string } | null>(null)
+  const [rotating, setRotating] = useState<{ row: FileRow; name: string } | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const folderId = ui.currentFolder
   const query = ui.query.trim().toLowerCase()
@@ -186,7 +191,12 @@ export default function MyFiles() {
       ]
     return [
       { label: 'Download', icon: Download, onSelect: () => void ui.download(row) },
-      { label: 'Share', icon: Share2, onSelect: () => setSharing({ row, name: it.name }) },
+      ...(row.classification === 'restricted'
+        ? []
+        : [{ label: 'Share', icon: Share2, onSelect: () => setSharing({ row, name: it.name }) }]),
+      ...(row.my_role === 'owner'
+        ? [{ label: 'Change classification', icon: Tag, onSelect: () => setClassifying({ row, name: it.name }) }]
+        : []),
       { label: 'Rename', icon: Pencil, onSelect: () => setDialog({ kind: 'rename', row, name: it.name }) },
       { label: 'Move', icon: FolderInput, onSelect: () => setDialog({ kind: 'move', row }) },
       { label: 'Details', icon: Info, onSelect: () => setDetailsId(row.id) },
@@ -408,7 +418,17 @@ export default function MyFiles() {
       </GlassCard>
 
       <DetailsDrawer fileId={detailsId} onClose={() => setDetailsId(null)} />
-      <ShareModal row={sharing?.row ?? null} name={sharing?.name ?? ''} onClose={() => setSharing(null)} />
+      <ShareModal
+        row={sharing?.row ?? null}
+        name={sharing?.name ?? ''}
+        onClose={() => setSharing(null)}
+        onRotateSuggested={() => {
+          if (sharing) setRotating(sharing)
+          setSharing(null)
+        }}
+      />
+      <ClassificationModal row={classifying?.row ?? null} name={classifying?.name ?? ''} onClose={() => setClassifying(null)} />
+      <RotateModal file={rotating?.row ?? null} name={rotating?.name ?? ''} onClose={() => setRotating(null)} />
 
       <PromptModal
         open={d?.kind === 'newFolder'}

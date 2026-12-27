@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Copy, Download, ShieldCheck, Upload } from 'lucide-react'
+import { Copy, Download, KeyRound, ShieldCheck, Upload } from 'lucide-react'
 import { Avatar } from '../Avatar'
 import { Button } from '../Button'
 import { ClassificationBadge } from '../ClassificationBadge'
@@ -16,6 +16,12 @@ import { useVault } from '../../vault/useVault'
 import { useFilesUi } from '../../files/context'
 import { metaName, useDecryptedMetas, type MetaTarget } from '../../files/names'
 import { formatBytes, formatDate } from '../../lib/format'
+import { RotateModal } from '../restricted/RotateModal'
+
+interface ApproverRef {
+  user: { id: string; name: string; email: string }
+  x: number
+}
 
 const AUTO_VERIFY_LIMIT = 5 * 1024 * 1024
 
@@ -44,6 +50,7 @@ export function DetailsDrawer({ fileId, onClose }: { fileId: string | null; onCl
   const toast = useToast()
   const { data: file, isLoading } = useQuery({ queryKey: ['file', fileId], queryFn: () => getFile(fileId!), enabled: fileId !== null })
   const [sig, setSig] = useState<SigState>({ kind: 'idle' })
+  const [rotateOpen, setRotateOpen] = useState(false)
 
   const targets = useMemo<MetaTarget[]>(
     () => (file ? file.versions.map((v) => ({ fileId: file.id, wrappedKey: file.my_wrapped_key, version: v })) : []),
@@ -128,6 +135,42 @@ export function DetailsDrawer({ fileId, onClose }: { fileId: string | null; onCl
             </Row>
           </dl>
 
+          {file.my_role === 'owner' && !file.deleted_at && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 p-3 text-sm">
+              <span className="text-body">Key epoch {file.key_epoch}. Rotate after removing someone.</span>
+              <Button size="sm" variant="outline" icon={<KeyRound className="h-4 w-4" />} onClick={() => setRotateOpen(true)}>
+                Rotate key
+              </Button>
+            </div>
+          )}
+
+          {file.classification === 'restricted' && file.my_role === 'owner' && (
+            <div className="space-y-2 rounded-xl border border-red-100 bg-red-50/50 p-3 text-sm">
+              <p className="font-medium text-ink">Restricted: 2 of 3 approvers must agree</p>
+              <p className="text-body">Send this file id to someone who needs access; they request it on their Approvals page.</p>
+              <span className="flex items-center gap-1">
+                <code className="break-all font-mono text-xs text-ink">{file.id}</code>
+                <button
+                  type="button"
+                  aria-label="Copy file id"
+                  className="rounded p-1 text-muted hover:bg-slate-100"
+                  onClick={() => void navigator.clipboard?.writeText(file.id).then(() => toast('File id copied'))}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </span>
+              <ul className="space-y-1">
+                {((file.approvers ?? []) as ApproverRef[]).map((a) => (
+                  <li key={a.user.id} className="flex items-center gap-2">
+                    <Avatar name={a.user.name} />
+                    <span className="flex-1 truncate text-ink">{a.user.name}</span>
+                    <Pill tone="gray">share {a.x}</Pill>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {file.shares && (
             <div>
               <h3 className="mb-2 text-sm">Who has access</h3>
@@ -179,6 +222,7 @@ export function DetailsDrawer({ fileId, onClose }: { fileId: string | null; onCl
           </div>
         </div>
       )}
+      <RotateModal file={rotateOpen && file ? file : null} name={name} onClose={() => setRotateOpen(false)} />
     </Drawer>
   )
 }

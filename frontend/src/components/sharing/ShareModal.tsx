@@ -33,7 +33,7 @@ export interface ShareModalProps {
   row: FileRow | null
   name: string
   onClose: () => void
-  /** Called after removing someone when the server suggests rotating the file key. */
+  /** "Rotate key now" after removing someone when the server suggests rotating the file key. */
   onRotateSuggested?: (fileId: string) => void
 }
 
@@ -251,9 +251,14 @@ function PeopleTab({ row, onRotateSuggested }: { row: FileRow; onRotateSuggested
       )}
 
       {rotateNotice && (
-        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-          They may have kept a copy of the file key. Key rotation for this file will be available soon.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
+          <span>They may have kept a copy of the file key. Rotate it so their copy stops working.</span>
+          {onRotateSuggested && (
+            <Button size="sm" variant="outline" onClick={() => onRotateSuggested(row.id)}>
+              Rotate key now
+            </Button>
+          )}
+        </div>
       )}
 
       {isOwner && (
@@ -315,7 +320,6 @@ function PeopleTab({ row, onRotateSuggested }: { row: FileRow; onRotateSuggested
             toast(`Removed ${removing.recipient.name}`, 'success')
             if (res?.rotate_suggested) {
               setRotateNotice(true)
-              onRotateSuggested?.(row.id)
             }
             void qc.invalidateQueries({ queryKey: ['shares', row.id] })
             void qc.invalidateQueries({ queryKey: ['files'] })
