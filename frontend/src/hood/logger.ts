@@ -61,3 +61,11 @@ export function saveHoodPref(on: boolean) {
     // Storage unavailable: the toggle still works for this session.
   }
 }
+
+/** Run an async step, measure it and log it with its duration. */
+export async function timed<T>(label: string, fn: () => Promise<T>, details?: string): Promise<T> {
+  const start = performance.now()
+  const result = await fn()
+  hood.step(label, details, Math.round(performance.now() - start))
+  return result
+}
