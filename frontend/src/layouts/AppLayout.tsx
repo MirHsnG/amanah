@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Outlet } from 'react-router-dom'
+import {
+  Activity,
+  Bell,
+  CheckSquare,
+  ChevronDown,
+  Cpu,
+  FileSearch,
+  Folder,
+  LayoutDashboard,
+  Link2,
+  Lock,
+  LogOut,
+  Search,
+  Settings,
+  ShieldCheck,
+  Swords,
+  Upload,
+  User,
+  Users,
+  UserRound,
+  Users2,
+  type LucideIcon,
+} from 'lucide-react'
+import { Logo } from '../components/Logo'
+import { Button } from '../components/Button'
+import { Toggle } from '../components/Toggle'
+import { Avatar } from '../components/Avatar'
+import { useToast } from '../components/Toast'
+import { cn } from '../lib/cn'
+import { formatBytes } from '../lib/format'
+import { HoodDrawer } from '../hood/HoodDrawer'
+import { loadHoodPref, saveHoodPref } from '../hood/logger'
+import { Background } from './Background'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  badge?: number
+}
+
+const mainNav: NavItem[] = [
+  { to: '/app', label: 'My Files', icon: Folder },
+  { to: '/app/shared', label: 'Shared with me', icon: Users2 },
+  { to: '/app/links', label: 'Share links', icon: Link2 },
+  { to: '/app/approvals', label: 'Approvals', icon: CheckSquare, badge: 2 },
+  { to: '/app/activity', label: 'Activity', icon: Activity },
+]
+
+const accountNav: NavItem[] = [
+  { to: '/app/security', label: 'Security Center', icon: ShieldCheck },
+  { to: '/app/privacy', label: 'Privacy & Data', icon: UserRound },
+  { to: '/app/settings', label: 'Settings', icon: Settings },
+]
+
+const adminNav: NavItem[] = [
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/admin/users', label: 'Users', icon: Users },
+  { to: '/admin/audit', label: 'Audit Log', icon: FileSearch },
+  { to: '/admin/attack-lab', label: 'Attack Lab', icon: Swords },
+]
+
+function NavGroup({ items }: { items: NavItem[] }) {
+  return (
+    <ul className="space-y-1">
+      {items.map((item) => (
+        <li key={item.to}>
+          <NavLink
+            to={item.to}
+            end={item.to === '/app' || item.to === '/admin'}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
+                isActive ? 'bg-primary text-white shadow-sm' : 'text-body hover:bg-white hover:text-ink',
+              )
+            }
+          >
+            <item.icon className="h-4 w-4" />
+            <span className="flex-1">{item.label}</span>
+            {item.badge ? (
+              <span className="rounded-full bg-danger px-1.5 text-[10px] font-semibold text-white">{item.badge}</span>
+            ) : null}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function AvatarMenu() {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const toast = useToast()
+
+  useEffect(() => {
+    if (!open) return
+    function onDown(e: MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  const items = [
+    { label: 'Profile', icon: User, action: () => toast('Profile arrives in a later build') },
+    { label: 'Lock now', icon: Lock, action: () => toast('Lock arrives with login (P3)') },
+    { label: 'Log out', icon: LogOut, action: () => toast('Log out arrives with login (P3)') },
+  ]
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1 rounded-full p-0.5 hover:bg-white"
+      >
+        <Avatar name="Alice Demo" className="h-8 w-8" />
+        <ChevronDown className="h-4 w-4 text-muted" />
+      </button>
+      {open && (
+        <ul role="menu" className="glass absolute right-0 top-11 z-30 w-44 p-1">
+          {items.map((i) => (
+            <li key={i.label}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  i.action()
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink hover:bg-primary-50"
+              >
+                <i.icon className="h-4 w-4 text-muted" />
+                {i.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+export function AppLayout({ isAdmin = false }: { isAdmin?: boolean }) {
+  const [hoodOn, setHoodOn] = useState(loadHoodPref)
+  const toast = useToast()
+  const used = 48 * 1024 * 1024
+  const quota = 1024 * 1024 * 1024
+  const pct = Math.round((used / quota) * 100)
+
+  function setHood(on: boolean) {
+    setHoodOn(on)
+    saveHoodPref(on)
+  }
+
+  return (
+    <div className="relative flex min-h-screen">
+      <Background />
+      <aside className="glass sticky top-0 m-3 hidden h-[calc(100vh-1.5rem)] w-60 shrink-0 flex-col p-4 lg:flex">
+        <Logo to="/app" className="mb-6 px-2" />
+        <nav className="flex-1 space-y-4 overflow-y-auto" aria-label="Main">
+          <NavGroup items={mainNav} />
+          <hr className="border-slate-200" />
+          <NavGroup items={accountNav} />
+          {isAdmin && (
+            <>
+              <hr className="border-slate-200" />
+              <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Admin</p>
+              <NavGroup items={adminNav} />
+            </>
+          )}
+        </nav>
+        <div className="mt-4 rounded-xl bg-primary-50 p-3">
+          <div className="mb-2 flex justify-between text-xs">
+            <span className="font-medium text-ink">Storage</span>
+            <span className="text-muted">{pct}%</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className={cn('h-full rounded-full bg-primary', 'w-[5%]')} />
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            {formatBytes(used)} of {formatBytes(quota)}
+          </p>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="glass sticky top-3 z-20 mx-3 mt-3 flex items-center gap-3 px-4 py-2.5">
+          <div className="relative max-w-md flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input type="search" placeholder="Search your files" aria-label="Search files" className="field pl-9" />
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <Button icon={<Upload className="h-4 w-4" />} onClick={() => toast('Upload arrives in P4')}>
+              Upload
+            </Button>
+            <div className="hidden items-center gap-1.5 md:flex">
+              <Cpu className="h-4 w-4 text-muted" />
+              <Toggle checked={hoodOn} onChange={setHood} label="Under the hood" />
+            </div>
+            <button type="button" aria-label="Notifications" className="relative rounded-full p-2 text-body hover:bg-white">
+              <Bell className="h-5 w-5" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
+            </button>
+            <AvatarMenu />
+          </div>
+        </header>
+        <main className="flex-1 p-3 lg:p-6">
+          <Outlet />
+        </main>
+      </div>
+      <HoodDrawer open={hoodOn} onClose={() => setHood(false)} />
+    </div>
+  )
+}
+
+export function AdminLayout() {
+  return <AppLayout isAdmin />
+}

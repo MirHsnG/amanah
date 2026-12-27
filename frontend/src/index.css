@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    @apply font-sans text-body antialiased;
+    background: linear-gradient(135deg, #eef4ff 0%, #e6e9ff 100%);
+    background-attachment: fixed;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-bold text-ink;
+  }
+}
+
+@layer components {
+  .glass {
+    @apply rounded-2xl border border-white/60 bg-white/80 shadow-glass backdrop-blur-xl;
+  }
+  .page-bg {
+    @apply pointer-events-none fixed inset-0 -z-10 overflow-hidden;
+  }
+  .blob {
+    @apply absolute rounded-full opacity-60 blur-3xl;
+  }
+  .blob-lavender {
+    @apply blob h-96 w-96 bg-[#D9D2FF];
+  }
+  .blob-blue {
+    @apply blob h-[28rem] w-[28rem] bg-[#CFE0FF];
+  }
+  .field {
+    @apply w-full rounded-input border border-slate-200 bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20;
+  }
+}
+
+/* Under-the-hood teaser: a dot travelling along the pipeline. */
+@keyframes hood-flow {
+  0% {
+    left: 0%;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+.hood-dot {
+  animation: hood-flow 4s linear infinite;
+}
+@keyframes hood-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+.hood-step {
+  animation: hood-pulse 4s ease-in-out infinite;
+}
