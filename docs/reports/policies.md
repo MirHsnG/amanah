@@ -1,6 +1,6 @@
 # Appendix: Information Security Policies (ISMS)
 
-The following nine policies are written as if Amanah were operated by an organisation that provides the service to its staff and partners. They form the policy layer of an information security management system (ISMS) aligned with ISO/IEC 27001:2022. Each policy states its purpose, scope and rules, shows how the rules are enforced by the system itself (with requirement, invariant and decision IDs), and lists the Annex A controls it supports. Terms used throughout: **System owner** (the team operating Amanah, [TEAM NAMES]), **administrator** (a user with the admin role), **user** (an account holder) and **visitor** (a person without an account opening a share link).
+The following nine policies are written as if Amanah were operated by an organisation that provides the service to its staff and partners. They form the policy layer of an information security management system (ISMS) aligned with ISO/IEC 27001:2022 [13]. Each policy states its purpose, scope and rules, shows how the rules are enforced by the system itself (with requirement, invariant and decision IDs), and lists the Annex A controls it supports. Terms used throughout: **System owner** (the team operating Amanah: Hasan Anser and Muhammad Abdullah Masood), **administrator** (a user with the admin role), **user** (an account holder) and **visitor** (a person without an account opening a share link).
 
 | # | Policy | Main Annex A controls |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ The following nine policies are written as if Amanah were operated by an organis
 6. Only synthetic data shall be used in development, testing and demonstration.
 7. All policies shall be reviewed at least annually, after every significant incident and after every new design decision; exceptions require a documented decision record approved by the System owner.
 
-**Enforcement in Amanah.** Rule 1: INV-01, INV-02, D-01. Rule 2: INV-06, FR-FILE-02/07. Rule 3: INV-05, INV-11, `backend/app/services/access.py` (SDS 7). Rule 4: INV-10. Rule 5: INV-09, `backend/app/services/audit.py`. Rule 6: INV-15 (all demo accounts use `@amanah.test`). Rule 7: decision records D-01 to D-21 in SDS 15 and `docs/decisions/`.
+**Enforcement in Amanah.** Rule 1: INV-01, INV-02, D-01. Rule 2: INV-06, FR-FILE-02/07. Rule 3: INV-05, INV-11, `backend/app/services/access.py` (SDS 7). Rule 4: INV-10. Rule 5: INV-09, `backend/app/services/audit.py`. Rule 6: INV-15 (all demo accounts use `@amanah.test`). Rule 7: decision records D-01 to D-23 in SDS 15 and `docs/decisions/`.
 
 **ISO/IEC 27001:2022 Annex A.** A.5.1 Policies for information security; A.5.2 Information security roles and responsibilities; A.5.36 Compliance with policies, rules and standards for information security.
 
@@ -67,9 +67,9 @@ The following nine policies are written as if Amanah were operated by an organis
 **Scope.** Registration, sign-in, session handling, password change, account recovery and second-factor management for all users and administrators.
 
 **Policy rules.**
-1. Passwords shall be at least 12 characters and reach a zxcvbn strength score of at least 3. Passwords shall never be transmitted to or stored by the server.
+1. Passwords shall be at least 12 characters and reach a zxcvbn strength score of at least 3. Passwords shall never be transmitted to or stored by the server. The derived login key that is transmitted is password-equivalent for sign-in step 1 (D-23); it shall be stored only as an Argon2id hash and sent only over HTTPS in any real deployment.
 2. Two-factor authentication with TOTP is mandatory for every account, including administrators. No account shall become active, and no session shall be created, without a verified TOTP or single-use backup code. Two-factor authentication cannot be disabled.
-3. After five consecutive failed password or code attempts, the account shall be locked for 15 minutes. Requests shall also be rate-limited per IP address and per e-mail address.
+3. After five consecutive failed password or code attempts, the account shall be locked for 15 minutes. Requests shall also be rate-limited per IP address and per e-mail address. These measures slow guessing; because lockout can be abused to lock a user out temporarily, the lock is short and mandatory TOTP remains the main barrier.
 4. Sign-in failures shall return a generic message that does not reveal whether the e-mail is registered.
 5. Sessions shall expire after 15 minutes of inactivity and 12 hours absolute, shall be revocable individually or all at once, and shall be renewed after sign-in, password change and recovery.
 6. Changing the password or resetting the authenticator shall require the current password and a valid code. Recovery shall require the recovery key and a valid code, and shall end all other sessions.
@@ -125,8 +125,9 @@ The following nine policies are written as if Amanah were operated by an organis
 3. All levels are encrypted identically end to end; classification governs *who may obtain the key and how*, not whether encryption applies.
 4. Users shall not transfer Confidential or Restricted content outside Amanah by other channels, and shall send link URLs and link passwords through separate channels.
 5. Image and PDF metadata shall be stripped before upload unless the owner deliberately disables it.
+6. Only file types on the allowlist (documents, images, audio/video and ZIP archives whose first bytes match their extension) may be uploaded; executables, scripts and macro-enabled Office files are refused even when renamed. This is file-type hygiene, not malware protection; recipients shall keep endpoint protection active.
 
-**Enforcement in Amanah.** Rules 1–2: FR-FILE-05, `classification_changed` audit event. Restricted handling: FR-APR-01..06, D-16, `test_restricted_needs_three_approvers_and_blocks_links`, `test_restricting_shared_file_requires_rotation`. Confidential rotation: FR-SHR-07. Rule 3: INV-02. Rule 4: FR-LNK-02 (secret in URL fragment, password separate). Rule 5: FR-FILE-04.
+**Enforcement in Amanah.** Rules 1–2: FR-FILE-05, `classification_changed` audit event. Restricted handling: FR-APR-01..06, D-16, `test_restricted_needs_three_approvers_and_blocks_links`, `test_restricting_shared_file_requires_rotation`. Confidential rotation: FR-SHR-07. Rule 3: INV-02. Rule 4: FR-LNK-02 (secret in URL fragment, password separate). Rule 5: FR-FILE-04. Rule 6: FR-FILE-03/08, D-22, `files-lab.test.ts`.
 
 **ISO/IEC 27001:2022 Annex A.** A.5.12 Classification of information; A.5.13 Labelling of information; A.5.14 Information transfer.
 
@@ -218,6 +219,6 @@ The following nine policies are written as if Amanah were operated by an organis
 6. Security-relevant changes shall undergo an independent security review; findings shall be fixed with a regression test.
 7. Development and test environments shall use synthetic data only; secrets shall never be committed; the application shall refuse to start with missing or weak secrets.
 
-**Enforcement in Amanah.** Rule 1: SRS traceability, `@pytest.mark.covers(...)` markers and ID-prefixed Vitest names; decision records D-01 to D-21. Rule 2: INV-13, NFR-SEC-05, INV-14, NFR-SEC-02, ESLint rule `react/no-danger`, SDS 7, INV-11. Rule 3: NFR-MAINT-01/02; 107 backend tests with 91 % line coverage, ruff with bandit (`S`) rules and mypy strict clean, ESLint and TypeScript clean, Playwright end-to-end tests passing. Rule 4: T-FMT (`test_formats.py`, Vitest `vectors.test.ts`). Rule 5: NFR-SEC-06, `pip-audit` clean. Rule 6: the internal review fixes verified in `backend/tests/test_review_fixes.py`. Rule 7: INV-15, NFR-SEC-04, `test_refuses_missing_secret`.
+**Enforcement in Amanah.** Rule 1: SRS traceability, `@pytest.mark.covers(...)` markers and ID-prefixed Vitest names; decision records D-01 to D-23. Rule 2: INV-13, NFR-SEC-05, INV-14, NFR-SEC-02, ESLint rule `react/no-danger`, SDS 7, INV-11. Rule 3: NFR-MAINT-01/02; 108 backend tests with 91% line coverage, 85 frontend unit tests, ruff with bandit (`S`) rules and mypy strict clean, ESLint and TypeScript clean, Playwright end-to-end tests passing. Rule 4: T-FMT (`test_formats.py`, Vitest `vectors.test.ts`). Rule 5: NFR-SEC-06, `pip-audit` clean. Rule 6: three internal reviews (backend, frontend, cryptography) with 31 findings, all fixed and verified by regression tests such as `backend/tests/test_review_fixes.py`. Rule 7: INV-15, NFR-SEC-04, `test_refuses_missing_secret`.
 
 **ISO/IEC 27001:2022 Annex A.** A.8.25 Secure development life cycle; A.8.26 Application security requirements; A.8.27 Secure system architecture and engineering principles; A.8.28 Secure coding; A.8.29 Security testing in development and acceptance; A.8.8 Management of technical vulnerabilities; A.8.33 Test information.

@@ -1,6 +1,6 @@
 # 10 Privacy and GDPR
 
-This chapter (deliverable R5) assesses Amanah against the General Data Protection Regulation (EU) 2016/679. It inventories the personal data the system processes, maps the Article 5 principles and the data subject rights to concrete features, explains privacy by design and the security of processing, analyses breach obligations, describes crypto-shredding, summarises a data protection impact assessment, and provides the cookie notice and privacy policy texts. Amanah is a course project operated with synthetic data only (INV-15); the analysis is written as if an organisation operated it as a controller in the EU.
+This chapter assesses Amanah against the General Data Protection Regulation (GDPR), Regulation (EU) 2016/679 [12]. It inventories the personal data the system processes, maps the Article 5 principles and the data subject rights to concrete features, explains privacy by design and the security of processing, analyses breach obligations, describes crypto-shredding, summarises a data protection impact assessment, and provides the cookie notice and privacy policy texts. Amanah is a course project operated with synthetic data only (INV-15); the analysis is written as if an organisation operated it as a controller in the EU.
 
 ## 10.1 Personal data inventory
 
@@ -10,7 +10,7 @@ Table 10.1 lists every category of personal data, why it is processed, the lawfu
 | --- | --- | --- | --- | --- |
 | Email address | `users.email` | Account identifier, sign-in, finding a recipient to share with | Contract | Until account deletion; pending accounts 24 h |
 | Display name | `users.name` | Shown to people the user shares with | Contract | Until account deletion |
-| Password-derived data | `users.auth_hash` (Argon2id of a derived key), `kdf_salt` | Authentication; the password itself is never received (INV-07) | Contract | Until deletion or password change |
+| Password-derived data | `users.auth_hash` (Argon2id of a derived key), `kdf_salt` | Authentication; the password itself is never received (INV-07); the derived key is password-equivalent for sign-in step 1 and is stored only as a hash (D-23) | Contract | Until deletion or password change |
 | Public keys and encrypted private keys | `users.public_*`, `users.*_by_kek`, `*_by_recovery` | End-to-end encryption; private keys unreadable by the operator (INV-01) | Contract | Until account deletion (crypto-shredded) |
 | TOTP secret, backup codes | `users.totp_secret_enc` (Fernet), `backup_codes.code_hmac` | Mandatory second factor (INV-08) | Contract; legitimate interest (security) | Until deletion or reset |
 | IP address | `sessions.ip`, `audit_log.ip`; Quick Share creator IP stored only as a hash | Session list, rate limiting, abuse and incident investigation | Legitimate interest (security) | Sessions: until expiry (12 h max) and cleanup; audit: see D-21 below |
@@ -27,7 +27,7 @@ Table 10.1 lists every category of personal data, why it is processed, the lawfu
 
 Encrypted file contents are treated as personal data because their owners and recipients can decrypt them, even though the operator cannot. The operator never processes the plaintext; for the operator, the ciphertext is effectively pseudonymised data in the sense of Art. 4(5), since the additional information needed to read it (the keys) is held separately by the users.
 
-**Deviation: audit retention (D-21).** FR-PRV-05 specifies one-year retention for audit entries. Automatic pruning was not implemented, because chain verification requires contiguous sequence numbers from the first entry, so deleting old entries would be indistinguishable from tampering (INV-09). Retention is instead an operational procedure: the operator exports the log together with its current head hash, archives or deletes the export according to policy, and starts a new chain whose first entry records the previous head hash (an anchored chain). This is a known deviation, documented in the retention policy (Appendix A) and listed as future work for automation. Audit entries contain no names, emails, file names or secrets (FR-AUD-06), which limits the impact of longer retention; the main personal data in them are user identifiers and IP addresses.
+**Deviation: audit retention (D-21).** FR-PRV-05 specifies one-year retention for audit entries, but entries are not pruned automatically: chain verification needs contiguous sequence numbers, so deleting old entries would look exactly like tampering (INV-09). Retention is an operational procedure instead (export the log with its head hash, then start a new chain anchored to it; policy P8). Audit entries contain no names, emails, file names or secrets (FR-AUD-06); the personal data in them are user identifiers and IP addresses.
 
 ## 10.2 Principles (Article 5)
 
@@ -63,7 +63,7 @@ Because the operator cannot decrypt files, a right-of-access request answered by
 Article 25 requires appropriate technical measures at design time and the most privacy-protective settings by default. Amanah's defaults are:
 
 - **Zero-knowledge architecture.** Encryption happens in the browser; the server receives no plaintext, file name, file key, private key, password or link secret (INV-01, D-01). This is the strongest form of data protection by design: the operator is technically unable to misuse content.
-- **Metadata stripping on by default.** JPEG and PNG images are re-encoded through a canvas to drop EXIF and GPS data, and the PDF Info dictionary (author, title, producer) is blanked before encryption (FR-FILE-04). Users may switch this off per upload. XMP metadata embedded in PDFs is currently retained and is noted as a limitation.
+- **Metadata stripping on by default.** JPEG and PNG images are re-encoded through a canvas to drop EXIF and GPS data, and the PDF Info dictionary (author, title, producer) is blanked before encryption (FR-FILE-04). Users may switch this off per upload. This feature is partial: PDF Info removal is covered by an automated test, image re-encoding was checked by hand in the browser, and XMP metadata embedded in PDFs is retained.
 - **Links expire by default.** Every share link requires an expiry of at most 30 days; Quick Share links expire within 7 days and allow at most 10 downloads (FR-LNK-01/06).
 - **Re-sharing off by default.** Recipients cannot pass a file on unless the owner explicitly allows it per share (FR-SHR-05).
 - **Least privilege for administrators.** Admins hold no keys and see only metadata (INV-10).
@@ -79,7 +79,7 @@ Article 32(1) names four example measures. Table 10.4 maps each to Amanah.
 | (a) Pseudonymisation and encryption | AES-256-GCM client-side encryption of content and names; RSA-OAEP key wrapping; private keys encrypted under password- and recovery-derived keys; TOTP secrets encrypted with Fernet; IPs of anonymous uploaders hashed; audit log references users by identifier only |
 | (b) Confidentiality, integrity, availability and resilience | Mandatory 2FA, lockout and rate limits (FR-AUTH-05/06); signatures verified in the browser (INV-06); tamper-evident audit log (INV-09); size limits and quotas against resource exhaustion; ciphertext can be backed up anywhere without risk to confidentiality |
 | (c) Ability to restore availability | The entire state lives in `data/` (database and blobs) and can be copied and restored on another machine (NFR-PORT-01); backup procedure in the policies (Appendix A) |
-| (d) Regular testing and evaluation | Automated test suites mapped to requirements, Attack Lab demonstrating twelve attacks blocked (FR-LAB-01), static analysis and dependency audits, internal security review (Chapters 9 and 11) |
+| (d) Regular testing and evaluation | Automated test suites mapped to requirements (108 backend, 85 frontend, 8 end-to-end), simulated attacks with 12 of 12 blocked or detected (FR-LAB-01), static analysis and dependency audits, three internal reviews (Chapters 9 and 11) |
 
 *Table 10.4: Article 32 measures.*
 
@@ -97,7 +97,9 @@ Article 32(1) names four example measures. Table 10.4 maps each to Amanah.
 
 ## 10.7 Crypto-shredding
 
-Erasure under Article 17 is difficult for any system with backups: deleting a database row does not remove copies in backup archives, replicas or free disk pages. Amanah uses **crypto-shredding**: rather than finding and erasing every copy of the data, it destroys the keys without which the data is meaningless (FR-PRV-02, SDS 8).
+Erasure under Article 17 is difficult for any system with backups: deleting a database row does not remove copies in backup archives, replicas or free disk pages. Amanah uses **crypto-shredding**: rather than finding and erasing every copy of the encrypted data, it destroys the keys without which that data is unreadable (FR-PRV-02, SDS 8).
+
+Crypto-shredding is a *mechanism that supports* the right to erasure; it is not proof of GDPR compliance. It only covers data that was encrypted. For that reason the same deletion also removes the account row, file metadata, shares, links, sessions, backup codes, devices and alerts. Audit entries are kept without personal data (the `account_deleted` entry holds only the user identifier) under the stated retention procedure (D-21). Real compliance would also need a backup rotation schedule, a procedure to re-apply deletions after a restore, and documented legal retention duties; these are organisational measures outside the software.
 
 ```mermaid
 flowchart TD
@@ -119,7 +121,7 @@ flowchart TD
 
 The implementation in `backend/app/services/shred.py` performs all deletions in a single transaction, then removes the blobs. The audit entry `account_deleted` records only the user identifier, never the email or name. `PRAGMA secure_delete=ON` (`backend/app/db.py`) overwrites freed database pages so that deleted wrapped keys do not linger in the file; a security review found this gap and `tests/test_review_fixes.py::test_shredded_keys_leave_no_residue_in_db_file` now scans the raw database file for the deleted values. `tests/test_privacy.py::test_crypto_shred` verifies that no row except the audit entry references the user and that the blobs are gone (AC-09).
 
-**Why it reaches backups.** A backup taken before the deletion contains the user's ciphertext and the wrapped copies of its keys. Those wrapped keys are encrypted to RSA private keys that are themselves encrypted under keys derived from the user's password or recovery key, neither of which the operator has ever possessed (INV-01). The operator, or anyone who steals the backup, therefore cannot decrypt the backed-up files: the backup holds only data that is unintelligible to every party other than the key holders. In contrast to a conventional system, the operator does not need to locate and rewrite old backup archives to make the file contents inaccessible to itself. Two residual points remain and are handled by policy: plaintext account data (name, email, IP addresses) persists in backups until they rotate out under the backup retention schedule, and after restoring a backup the operator must re-apply deletions recorded in the audit log since the backup was taken.
+**Why it reaches encrypted copies in backups.** A backup taken before the deletion contains the user's ciphertext and the wrapped copies of its keys. Those wrapped keys are encrypted to RSA private keys that are themselves encrypted under keys derived from the user's password or recovery key, neither of which the operator has ever possessed (INV-01). The operator, or anyone who steals the backup, therefore cannot decrypt the backed-up files: the backup holds only data that is unintelligible to every party other than the key holders. In contrast to a conventional system, the operator does not need to locate and rewrite old backup archives to make the file contents inaccessible to itself. Two residual points remain and are handled by policy: plaintext account data (name, email, IP addresses) persists in backups until they rotate out under the backup retention schedule, and after restoring a backup the operator must re-apply deletions recorded in the audit log since the backup was taken.
 
 ## 10.8 Data protection impact assessment summary (Article 35)
 
@@ -137,7 +139,7 @@ Article 35 requires a DPIA where processing is likely to result in a high risk. 
 
 *Table 10.5: DPIA summary.*
 
-The assessment concludes that, with the listed measures, the processing does not present a high residual risk, and prior consultation with the supervisory authority under Article 36 is not required.
+With the listed measures the team judges that the processing does not present a high residual risk, so prior consultation with the supervisory authority under Article 36 would not be required. This is a course-level assessment, not a legal opinion.
 
 ## 10.9 Cookie notice and privacy policy
 
@@ -151,9 +153,9 @@ The following texts are provided for the cookie banner and the `/privacy` page o
 
 > **Privacy policy**
 >
-> **Who we are.** Amanah is a secure file sharing service operated by [TEAM NAMES] as part of a university course at [UNIVERSITY]. Contact: the course team via [INSTRUCTOR]. This instance uses synthetic test data only.
+> **Who we are.** Amanah is a secure file sharing service operated by Hasan Anser and Muhammad Abdullah Masood as part of the CS-484 Information Security course at the National University of Sciences and Technology (NUST), School of Electrical Engineering and Computer Science (SEECS). Contact: the course team via Dr. Muhammad Ashraf. This instance uses synthetic test data only.
 >
-> **What we cannot see.** Your files and file names are encrypted in your browser before they are uploaded. We never receive your password, your encryption keys, your recovery key or the secret part of a share link. We cannot read your files, and neither can our administrators.
+> **What we cannot see.** Your files and file names are encrypted in your browser before they are uploaded. We never receive your password, your encryption keys, your recovery key or the secret part of a share link. To sign you in we receive a login key derived from your password, which we store only as a one-way hash and which cannot decrypt your files. We cannot read your files, and neither can our administrators.
 >
 > **What we store and why.**
 > - *Account details* (name and email address) to run your account and let others share files with you. Lawful basis: contract.
@@ -165,10 +167,10 @@ The following texts are provided for the cookie banner and the `/privacy` page o
 >
 > **Who we share it with.** Nobody. We use no third-party analytics, advertising or content delivery networks. People you share a file with see your name and the file you shared.
 >
-> **Your rights.** You can download all your data, including your decrypted files, from *Privacy & Data → Export my data*. You can correct your name in *Settings*. You can delete your account in *Privacy & Data → Delete my account*: we destroy every key that could unlock your files, so they become permanently unreadable, including in backups. You may also ask us to restrict or object to processing, and you have the right to lodge a complaint with a data protection supervisory authority.
+> **Your rights.** You can download all your data, including your decrypted files, from *Privacy & Data → Export my data*. You can correct your name in *Settings*. You can delete your account in *Privacy & Data → Delete my account*: we delete your account details and destroy every stored key that could unlock your files, so any encrypted copies, including those in backups, can no longer be decrypted. Security log entries are kept without your name or email. You may also ask us to restrict or object to processing, and you have the right to lodge a complaint with a data protection supervisory authority.
 >
 > **Security.** Encryption in your browser, mandatory two-factor authentication, account lockout after repeated failures, a tamper-evident security log and regular security testing protect your data.
 >
 > **Cookies.** We use only strictly necessary cookies, described in the cookie notice.
 >
-> **Changes.** We will announce changes to this policy in the application. Last updated: [DATE].
+> **Changes.** We will announce changes to this policy in the application. Last updated: Fall 2026.

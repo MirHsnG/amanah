@@ -37,8 +37,8 @@ def setup_styles(doc: Document) -> None:
     st.font.size = Pt(11)
     st.font.color.rgb = BODY
     st.paragraph_format.space_after = Pt(6)
-    st.paragraph_format.line_spacing = 1.15
-    for name, size, color in (("Heading 1", 18, INK), ("Heading 2", 14, PRIMARY), ("Heading 3", 12, INK)):
+    st.paragraph_format.line_spacing = 1.5
+    for name, size, color in (("Heading 1", 18, INK), ("Heading 2", 14, PRIMARY), ("Heading 3", 12, INK), ("Heading 4", 11, INK)):
         h = doc.styles[name]
         h.font.name = "Calibri"
         h.font.size = Pt(size)
@@ -47,13 +47,39 @@ def setup_styles(doc: Document) -> None:
         h.paragraph_format.space_before = Pt(14 if name == "Heading 1" else 10)
         h.paragraph_format.space_after = Pt(6)
         h.paragraph_format.keep_with_next = True
+        # Only chapters start on a new page (lower levels inherit from Heading 1).
+        h.paragraph_format.page_break_before = name == "Heading 1"
     cap = doc.styles["Caption"]
-    cap.font.size = Pt(9)
+    cap.font.size = Pt(9.5)
     cap.font.italic = True
     cap.font.color.rgb = RGBColor(0x4B, 0x55, 0x63)
+    cap.paragraph_format.line_spacing = 1.15
+    # Separate styles so Word can build a List of Figures and a List of Tables.
+    from docx.enum.style import WD_STYLE_TYPE
+
+    for name in ("Figure Caption", "Table Caption"):
+        if name not in [x.name for x in doc.styles]:
+            stl = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+            stl.base_style = cap
+            stl.font.size = Pt(9.5)
+            stl.font.italic = True
+            stl.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            stl.paragraph_format.space_after = Pt(10)
+    for name in ("List Bullet", "List Number", "List Bullet 2", "List Number 2"):
+        doc.styles[name].paragraph_format.line_spacing = 1.3
     for sec in doc.sections:
-        sec.left_margin = sec.right_margin = Cm(2.3)
-        sec.top_margin = sec.bottom_margin = Cm(2.2)
+        sec.left_margin = sec.right_margin = Cm(2.54)
+        sec.top_margin = sec.bottom_margin = Cm(2.54)
+
+
+def caption_style(text: str) -> str:
+    return "Table Caption" if text.strip().lower().startswith("table") else "Figure Caption"
+
+
+def body_paragraph(doc: Document):  # type: ignore[no-untyped-def]
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    return p
 
 
 def add_inline(par, text: str) -> None:  # type: ignore[no-untyped-def]
@@ -96,6 +122,7 @@ def add_table(doc: Document, rows: list[list[str]]) -> None:
             text = r[j] if j < len(r) else ""
             p = cells[j].paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.0
             add_inline(p, text.replace("<br>", "\n"))
             for run in p.runs:
                 run.font.size = Pt(7.5 if small else 9)
@@ -109,17 +136,27 @@ def add_table(doc: Document, rows: list[list[str]]) -> None:
     doc.add_paragraph()
 
 
-def add_image(doc: Document, path: Path, caption: str | None, width_cm: float = 15.5) -> None:
+def add_image(doc: Document, path: Path, caption: str | None, width_cm: float = 15.5, max_h_cm: float = 8.5) -> None:
     if not path.exists():
         missing.append(str(path.relative_to(ROOT)))
         p = doc.add_paragraph()
         r = p.add_run(f"[Figure not available: {path.name}]")
         r.italic = True
     else:
-        doc.add_picture(str(path), width=Cm(width_cm))
-        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        from PIL import Image
+
+        with Image.open(path) as im:
+            w_px, h_px = im.size
+        # Fit inside width x max height so tall diagrams do not fill a page.
+        w = min(width_cm, max_h_cm * w_px / h_px)
+        doc.add_picture(str(path), width=Cm(w))
+        pic_par = doc.paragraphs[-1]
+        pic_par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        # Single spacing: with 1.5 spacing Word makes the picture's line 1.5x its height.
+        pic_par.paragraph_format.line_spacing = 1.0
+        pic_par.paragraph_format.keep_with_next = True
     if caption:
-        doc.add_paragraph(caption, style="Caption").alignment = WD_ALIGN_PARAGRAPH.CENTER
+        doc.add_paragraph(caption, style=caption_style(caption))
 
 
 def diagram_path(src: str) -> Path:
@@ -139,7 +176,7 @@ def render(doc: Document, text: str, base: Path, shift: int = 0) -> None:
 
     def flush() -> None:
         if para:
-            p = doc.add_paragraph()
+            p = body_paragraph(doc)
             add_inline(p, " ".join(s.strip() for s in para))
             para.clear()
 
@@ -225,7 +262,7 @@ def render(doc: Document, text: str, base: Path, shift: int = 0) -> None:
             continue
         if re.match(r"^\*(Figure|Table)[^*]+\*$", s):
             flush()
-            doc.add_paragraph(s.strip("*"), style="Caption").alignment = WD_ALIGN_PARAGRAPH.CENTER
+            doc.add_paragraph(s.strip("*"), style=caption_style(s.strip("*")))
             i += 1
             continue
         if s.startswith(">"):
@@ -240,6 +277,25 @@ def render(doc: Document, text: str, base: Path, shift: int = 0) -> None:
         para.append(line)
         i += 1
     flush()
+
+
+def add_field(doc: Document, instruction: str, placeholder: str) -> None:
+    """A Word field (TOC, list of figures...) that Word fills when fields update."""
+    p = doc.add_paragraph()
+    run = p.add_run()
+    begin = OxmlElement("w:fldChar")
+    begin.set(qn("w:fldCharType"), "begin")
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = instruction
+    sep = OxmlElement("w:fldChar")
+    sep.set(qn("w:fldCharType"), "separate")
+    t = OxmlElement("w:t")
+    t.text = placeholder
+    end = OxmlElement("w:fldChar")
+    end.set(qn("w:fldCharType"), "end")
+    for el in (begin, instr, sep, t, end):
+        run._r.append(el)
 
 
 def add_toc(doc: Document) -> None:
@@ -264,7 +320,8 @@ def add_toc(doc: Document) -> None:
 
 
 def add_page_numbers(doc: Document) -> None:
-    for sec in doc.sections:
+    # Later sections link to the first footer, so the field is added once only.
+    for sec in doc.sections[:1]:
         p = sec.footer.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         run = p.add_run()

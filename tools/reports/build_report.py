@@ -13,11 +13,12 @@ import re
 import sys
 from pathlib import Path
 
+from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.shared import Cm, Pt, RGBColor
 
 import mdocx
-from mdocx import ROOT, add_page_numbers, add_table, add_toc, new_document, render
+from mdocx import ROOT, add_field, add_page_numbers, add_table, add_toc, new_document, render
 
 REPORTS = ROOT / "docs" / "reports"
 OUT = ROOT / "deliverables"
@@ -60,6 +61,28 @@ def read(name: str, info: dict[str, str], extra: dict[str, str]) -> str:
     return fill_placeholders(path.read_text(encoding="utf-8"), info, extra)
 
 
+def split_abstract(md: str) -> tuple[str, str]:
+    """Abstract (front matter) vs the numbered chapters that follow it."""
+    m = re.search(r"^# 1\b", md, re.M)
+    return (md[: m.start()], md[m.start() :]) if m else ("", md)
+
+
+def set_page_numbering(section, fmt: str, start: int | None = None, title_page: bool = False) -> None:  # type: ignore[no-untyped-def]
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    sect_pr = section._sectPr
+    pg = sect_pr.find(qn("w:pgNumType"))
+    if pg is None:
+        pg = OxmlElement("w:pgNumType")
+        sect_pr.append(pg)
+    pg.set(qn("w:fmt"), fmt)
+    if start is not None:
+        pg.set(qn("w:start"), str(start))
+    if title_page:
+        section.different_first_page_header_footer = True
+
+
 def strip_title_block(md: str) -> tuple[str, str]:
     """main.md starts with a title block before the abstract; drop it (the title
     page is built separately) and return (abstract_and_ch1_5, ch12_onwards)."""
@@ -73,38 +96,46 @@ def strip_title_block(md: str) -> tuple[str, str]:
 
 
 def title_page(doc, info: dict[str, str]) -> None:  # type: ignore[no-untyped-def]
+    """Banner, title, course, class, submitted to, submitted by, date (project-info.md)."""
+
     def line(text: str, size: int, bold: bool = False, color: RGBColor | None = None, space: int = 6) -> None:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_after = Pt(space)
+        p.paragraph_format.line_spacing = 1.15
         r = p.add_run(text)
         r.font.size = Pt(size)
         r.bold = bold
         if color:
             r.font.color.rgb = color
 
-    for _ in range(3):
-        doc.add_paragraph()
-    if LOGO.exists():
-        doc.add_picture(str(LOGO), width=Cm(3.2))
-        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    line("Amanah", 34, True, RGBColor(0x0B, 0x0B, 0x0F), 2)
-    line("Zero-Knowledge Secure File Sharing System", 16, False, RGBColor(0x2F, 0x6B, 0xFF), 24)
-    line("Project Report", 14, True, None, 30)
-
     def v(key: str, ph: str) -> str:
         x = info.get(key, "")
         return x if x and "[TODO]" not in x else ph
 
-    line(f"Course: {v('Course', 'Information Security')}  ·  {v('Programme', 'BSCS')}", 12)
-    line(v("University", "[UNIVERSITY]"), 12)
-    line(f"Instructor: {v('Instructor', '[INSTRUCTOR]')}", 12, space=18)
-    line("Submitted by", 11, True)
-    for key in ("Team member 1 (name, roll no.)", "Team member 2 (name, roll no.)"):
-        line(v(key, "[TEAM MEMBER]"), 12)
+    BANNER = ROOT / "docs" / "assets" / "seecs-banner.png"
+    if BANNER.exists():
+        doc.add_picture(str(BANNER), width=Cm(15.5))
+        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    for _ in range(2):
+        doc.add_paragraph()
+    if LOGO.exists():
+        doc.add_picture(str(LOGO), width=Cm(2.8))
+        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    line("Amanah", 32, True, RGBColor(0x0B, 0x0B, 0x0F), 2)
+    line("Zero-Knowledge Secure File Sharing System", 16, False, RGBColor(0x2F, 0x6B, 0xFF), 6)
+    line("Project Report", 14, True, None, 28)
+    line(v("Course", "CS-484 Information Security"), 13, True)
+    section = v("Class / section", "").split(" (")[0]
+    if section:
+        line(section, 12)
     doc.add_paragraph()
-    line(v("Semester / year", "[SEMESTER / YEAR]"), 11)
-    doc.paragraphs[-1].runs[-1].add_break(WD_BREAK.PAGE)
+    line(f"Submitted to: {v('Instructor', '[INSTRUCTOR]')}", 12)
+    team = [v(k, "") for k in ("Team member 1 (name, roll no.)", "Team member 2 (name, roll no.)")]
+    team_s = ", ".join(f"{t.rsplit(',', 1)[0].strip()} ({t.rsplit(',', 1)[1].strip()})" for t in team if "," in t)
+    line(f"Submitted by: {team_s or '[TEAM]'}", 12)
+    doc.add_paragraph()
+    line(v("Semester / year", "[DATE]"), 12)
 
 
 def risk_register_appendix(doc) -> None:  # type: ignore[no-untyped-def]
@@ -120,7 +151,7 @@ def risk_register_appendix(doc) -> None:  # type: ignore[no-untyped-def]
             r["treatment"], r["controls_added"], f"{r['rl']}×{r['ri']}={r['rl'] * r['ri']}", r["status"],
         ])  # fmt: skip
     add_table(doc, rows)
-    doc.add_paragraph("Table B.1: Risk register (also delivered as Amanah-Risk-Register.xlsx).", style="Caption")
+    doc.add_paragraph("Table B.1: Risk register (also delivered as Amanah-Risk-Register.xlsx).", style="Table Caption")
 
 
 def api_appendix(doc) -> None:  # type: ignore[no-untyped-def]
@@ -142,6 +173,9 @@ def word_finish(docx_path: Path, pdf_path: Path) -> None:
         word.Visible = False
         try:
             d = word.Documents.Open(str(docx_path))
+            d.BuiltInDocumentProperties("Author").Value = "Hasan Anser; Muhammad Abdullah Masood"
+            d.BuiltInDocumentProperties("Title").Value = "Amanah: Zero-Knowledge Secure File Sharing System - Project Report"
+            d.Fields.Update()
             for toc in d.TablesOfContents:
                 toc.Update()
             d.Save()
@@ -160,16 +194,40 @@ def main() -> None:
     info = project_info()
     trace = (REPORTS / "traceability.md").read_text(encoding="utf-8") if (REPORTS / "traceability.md").exists() else ""
     extra = json.loads((REPORTS / "numbers.json").read_text(encoding="utf-8")) if (REPORTS / "numbers.json").exists() else {}
-    extra["<!-- TRACEABILITY TABLE -->"] = trace
+    # The full requirement-to-test table (100+ rows) lives in the repository;
+    # the report gives the summary to stay within the page budget.
+    rows = [l for l in trace.splitlines() if l.startswith("| ") and not l.startswith("| Requirement") and not l.startswith("| ---")]
+    extra["<!-- TRACEABILITY TABLE -->"] = (
+        f"The traceability script maps {len(rows)} requirement and invariant IDs to at least one test each, "
+        "generated from the test markers. The full table is in the repository at `docs/reports/traceability.md`."
+    )
     main_md = read("main.md", info, extra)
     head, tail = strip_title_block(main_md)
 
     doc = new_document()
     title_page(doc, info)
+
+    # Front matter: roman page numbers, title page unnumbered.
+    abstract, chapters = split_abstract(head)
+    abstract = re.sub(r"^#+\s*Abstract", "# Abstract", abstract, flags=re.M)
+    render(doc, abstract, REPORTS)
     doc.add_heading("Contents", level=1)
     add_toc(doc)
-    doc.paragraphs[-1].add_run().add_break(WD_BREAK.PAGE)
-
+    doc.add_heading("List of Figures", level=1)
+    add_field(doc, 'TOC \\h \\z \\t "Figure Caption,1"', "Update fields to build the list of figures.")
+    doc.add_heading("List of Tables", level=1)
+    add_field(doc, 'TOC \\h \\z \\t "Table Caption,1"', "Update fields to build the list of tables.")
+    abbr = read("abbreviations.md", info, extra)
+    if abbr:
+        render(doc, abbr, REPORTS)
+    doc.add_section(WD_SECTION.NEW_PAGE)
+    # Look the sections up after adding: python-docx moves the body-level
+    # section properties to the new (last) section.
+    front, body_section = doc.sections[0], doc.sections[1]
+    set_page_numbering(front, "lowerRoman", title_page=True)
+    set_page_numbering(body_section, "decimal", start=1)
+    body_section.different_first_page_header_footer = False
+    head = chapters
     render(doc, head, REPORTS)
     for name in ("cryptography.md", "threat-model.md", "risk-assessment.md", "software-security.md", "gdpr.md", "testing.md"):
         render(doc, read(name, info, extra), REPORTS)
@@ -177,14 +235,17 @@ def main() -> None:
 
     pol = read("policies.md", info, extra)
     if pol:
-        doc.add_page_break()
         pol = re.sub(r"^# .*$", "# Appendix A: Security policies (ISMS)", pol, count=1, flags=re.M)
         render(doc, pol, REPORTS)
-    doc.add_page_break()
     risk_register_appendix(doc)
-    api_appendix(doc)
     add_page_numbers(doc)
 
+    cp = doc.core_properties
+    cp.author = "Hasan Anser; Muhammad Abdullah Masood"
+    cp.last_modified_by = "Hasan Anser"
+    cp.title = "Amanah: Zero-Knowledge Secure File Sharing System - Project Report"
+    cp.subject = "CS-484 Information Security"
+    cp.comments = ""
     OUT.mkdir(parents=True, exist_ok=True)
     docx_path = OUT / "Amanah-Project-Report.docx"
     doc.save(str(docx_path))
