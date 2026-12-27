@@ -6,10 +6,16 @@ import argparse
 import base64
 import secrets
 import sys
+from typing import TYPE_CHECKING
 
 from cryptography.fernet import Fernet
 
 from app.config import BACKEND_DIR
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from app.config import Settings
 
 
 def _b64(n: int) -> str:
@@ -46,6 +52,136 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _db_and_settings() -> tuple[Session, Settings]:
+    from sqlalchemy.orm import sessionmaker
+
+    from app.config import get_settings
+    from app.db import make_engine, migrate
+
+    settings = get_settings()
+    settings.blob_dir.mkdir(parents=True, exist_ok=True)
+    engine = make_engine(settings.db_path)
+    migrate(engine)
+    return sessionmaker(bind=engine, expire_on_commit=False)(), settings
+
+
+def cmd_create_admin(args: argparse.Namespace) -> int:
+    """FR-ADM-06: the first admin comes from the CLI, never the web UI.
+
+    Promotes an existing account, or creates a new one. A new account is left
+    pending: the admin finishes the mandatory TOTP step at first sign-in (INV-08).
+    """
+    import getpass
+
+    from sqlalchemy import select
+
+    from app import democrypto as dc
+    from app.models import User
+    from app.services import audit, demo
+    from app.services.audit import SYSTEM
+
+    db, settings = _db_and_settings()
+    email = args.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is not None:
+        user.role = "admin"
+        audit.append(db, settings, SYSTEM, "admin_role_changed", target_type="user",
+                     target_id=user.id, details={"role": "admin", "via": "cli"})  # fmt: skip
+        db.commit()
+        print(f"{email} is now an admin.")
+        return 0
+    password = getpass.getpass("Password (12+ characters): ")
+    if len(password) < 12 or password != getpass.getpass("Repeat password: "):
+        print("Passwords must match and be at least 12 characters.", file=sys.stderr)
+        return 1
+    cu = dc.ClientUser.new(email, args.name, password)
+    demo.create_user(db, settings, cu, "admin", activate=False)
+    audit.append(db, settings, SYSTEM, "user_registered", target_type="user", target_id=cu.id,
+                 details={"via": "cli", "role": "admin"})  # fmt: skip
+    db.commit()
+    print(f"Created admin {email}. Sign in at /login to set up the authenticator app.")
+    print("Recovery key (store it safely, shown once):")
+    print(dc.format_recovery(cu.recovery))
+    return 0
+
+
+def cmd_verify_audit(_: argparse.Namespace) -> int:
+    from app.services import audit
+
+    db, settings = _db_and_settings()
+    r = audit.verify(db, settings)
+    if r.ok:
+        print(f"Chain intact ({r.checked} entries). Head: {r.head_hash}")
+        return 0
+    print(f"Chain broken at entry #{r.first_bad_seq}: {r.reason} (checked {r.checked})")
+    return 3
+
+
+def _require_demo(settings: Settings) -> bool:
+    if not settings.demo_mode:
+        print("Demo commands need AMANAH_DEMO_MODE=true.", file=sys.stderr)
+        return False
+    return True
+
+
+def cmd_seed_demo(_: argparse.Namespace) -> int:
+    from sqlalchemy import select
+
+    from app.models import User
+    from app.services import demo
+
+    db, settings = _db_and_settings()
+    if not _require_demo(settings):
+        return 1
+    if db.scalar(select(User).where(User.email.like("%@amanah.test"))):
+        print("Demo users already exist; use `amanah reset-demo` to start over.", file=sys.stderr)
+        return 1
+    demo.seed(db, settings)
+    print(f"Seeded demo data. Credentials: {demo.creds_path(settings)}")
+    return 0
+
+
+def cmd_reset_demo(_: argparse.Namespace) -> int:
+    import shutil
+
+    from app.config import get_settings
+
+    settings = get_settings()
+    if not _require_demo(settings):
+        return 1
+    # Wipe the whole data folder (database, WAL files, blobs) and re-seed.
+    for name in ("amanah.db", "amanah.db-wal", "amanah.db-shm", "demo-state.json"):
+        (settings.data_dir / name).unlink(missing_ok=True)
+    shutil.rmtree(settings.blob_dir, ignore_errors=True)
+    return cmd_seed_demo(argparse.Namespace())
+
+
+def cmd_demo_totp(args: argparse.Namespace) -> int:
+    import pyotp
+    from sqlalchemy import select
+
+    from app.models import User
+    from app.services import totp
+
+    db, settings = _db_and_settings()
+    if not _require_demo(settings):
+        return 1
+    email = args.user if "@" in args.user else f"{args.user}@amanah.test"
+    if not email.endswith("@amanah.test"):
+        print("Only demo users.", file=sys.stderr)
+        return 1
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        print("No such demo user.", file=sys.stderr)
+        return 1
+    t = pyotp.TOTP(totp.decrypt_secret(settings, user.totp_secret_enc))
+    import time
+
+    left = 30 - int(time.time()) % 30
+    print(f"{t.now()}  (valid for {left}s)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="amanah")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -59,6 +195,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("create-admin", help="promote or create the first admin")
+    p.add_argument("--email", required=True)
+    p.add_argument("--name", default="Administrator")
+    p.set_defaults(func=cmd_create_admin)
+
+    p = sub.add_parser("verify-audit", help="verify the audit hash chain")
+    p.set_defaults(func=cmd_verify_audit)
+
+    p = sub.add_parser("seed-demo", help="demo mode: create synthetic users and files")
+    p.set_defaults(func=cmd_seed_demo)
+    p = sub.add_parser("reset-demo", help="demo mode: wipe data/ and re-seed")
+    p.set_defaults(func=cmd_reset_demo)
+    p = sub.add_parser("demo-totp", help="demo mode: print a demo user's current TOTP code")
+    p.add_argument("user")
+    p.set_defaults(func=cmd_demo_totp)
     return parser
 
 

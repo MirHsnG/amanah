@@ -15,7 +15,19 @@ from starlette.requests import Request
 from app.config import BACKEND_DIR, Settings, get_settings
 from app.db import make_engine, migrate
 from app.errors import error_body, install_error_handlers
-from app.routers import account, auth, files, folders, health, links, public, shares, users
+from app.routers import (
+    account,
+    admin,
+    auth,
+    files,
+    folders,
+    health,
+    lab,
+    links,
+    public,
+    shares,
+    users,
+)
 from app.security.csrf import CSRFMiddleware
 from app.security.headers import SecurityHeadersMiddleware
 from app.security.limits import BodySizeMiddleware
@@ -52,7 +64,7 @@ def create_app(settings: Settings | None = None, *, run_jobs: bool = True) -> Fa
     )
     app.add_middleware(CSRFMiddleware, https=settings.https)
     app.add_middleware(SecurityHeadersMiddleware, https=settings.https)
-    for module in (health, auth, account, users, folders, files, shares, links, public):
+    for module in (health, auth, account, users, folders, files, shares, links, public, admin, lab):
         app.include_router(module.router, prefix="/api")
     _mount_frontend(app, FRONTEND_DIST)
     return app

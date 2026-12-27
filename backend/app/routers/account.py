@@ -19,6 +19,7 @@ from app.models import Alert, AuditEntry, BackupCode, Challenge, SessionRow
 from app.models.base import utcnow
 from app.schemas.account import (
     CodeOnly,
+    DeleteAccountIn,
     PasswordChangeIn,
     RecoveryKeyIn,
     SettingsIn,
@@ -27,7 +28,7 @@ from app.schemas.account import (
 from app.security import cookies
 from app.services import audit, passwords, sessions, signin, totp
 from app.services.encoding import b64u_decode
-from app.services.views import user_out
+from app.services.views import user_out, vault_out
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -147,7 +148,7 @@ def change_password(
     audit.append(db, settings, auth.actor, "password_changed", target_type="user", target_id=u.id)
     db.commit()
     cookies.set_session(response, token, https=settings.https)
-    return {"user": user_out(u)}
+    return {"user": user_out(u), "vault": vault_out(u)}
 
 
 @router.post("/recovery-key")
@@ -466,3 +467,89 @@ def put_settings(
     auth.user.settings = {**(auth.user.settings or {}), **data}
     db.commit()
     return {"name": auth.user.name, **auth.user.settings}
+
+
+# ---- privacy: export and crypto-shredding delete (FR-PRV-01, FR-PRV-02) ----
+
+
+@router.get("/export")
+def export_data(
+    auth: Auth = Depends(current_auth),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """Metadata as JSON; the browser adds the decrypted files and builds the ZIP."""
+    from app.models import File, FileKey, FileVersion, Folder, ShareLink
+    from app.routers.links import link_out
+
+    uid = auth.user.id
+    files = db.scalars(select(File).where(File.owner_id == uid)).all()
+    out_files = []
+    for f in files:
+        versions = db.scalars(select(FileVersion).where(FileVersion.file_id == f.id)).all()
+        out_files.append(
+            {
+                "id": f.id,
+                "classification": f.classification,
+                "folder_id": f.folder_id,
+                "created_at": f.created_at.isoformat(),
+                "deleted_at": f.deleted_at.isoformat() if f.deleted_at else None,
+                "versions": [
+                    {"id": v.id, "version_no": v.version_no, "size": v.blob_size} for v in versions
+                ],
+            }
+        )
+    given = db.scalars(
+        select(FileKey).where(FileKey.granted_by == uid, FileKey.user_id != uid)
+    ).all()
+    received = db.scalars(
+        select(FileKey).where(FileKey.user_id == uid, FileKey.role != "owner")
+    ).all()
+    data = {
+        "format": "amanah-export/v1",
+        "exported_at": utcnow().isoformat(),
+        "profile": user_out(auth.user),
+        "folders": [
+            {"id": f.id, "parent_id": f.parent_id}
+            for f in db.scalars(select(Folder).where(Folder.owner_id == uid))
+        ],
+        "files": out_files,
+        "shares_given": [
+            {"file_id": k.file_id, "recipient_id": k.user_id, "role": k.role} for k in given
+        ],
+        "shares_received": [
+            {"file_id": k.file_id, "role": k.role, "granted_by": k.granted_by} for k in received
+        ],
+        "links": [
+            link_out(li) for li in db.scalars(select(ShareLink).where(ShareLink.created_by == uid))
+        ],
+        "activity": [entry_out(e) for e in activity_rows(db, uid, None, None, None)],
+    }
+    audit.append(db, settings, auth.actor, "data_exported", target_type="user", target_id=uid)
+    db.commit()
+    return data
+
+
+@router.delete("")
+def delete_account(
+    body: DeleteAccountIn,
+    response: Response,
+    auth: Auth = Depends(current_auth),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, bool]:
+    from app.models import User
+    from app.services.files import remove_blobs
+    from app.services.shred import shred_user
+
+    _require_password(db, settings, auth, body.auth_key)
+    _require_code(db, settings, auth, body.code)
+    if auth.user.role == "admin":
+        admins = db.scalars(select(User.id).where(User.role == "admin")).all()
+        if len(admins) <= 1:
+            raise AppError("The last admin cannot delete their account.", code="last_admin")
+    paths = shred_user(db, settings, auth.user, auth.actor)
+    db.commit()
+    remove_blobs(settings, paths)
+    cookies.clear_session(response, https=settings.https)
+    return {"ok": True}

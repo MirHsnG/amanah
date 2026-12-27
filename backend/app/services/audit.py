@@ -150,15 +150,21 @@ def _release(session: Session) -> None:
         _chain_lock.release()
 
 
+def _on_transaction_end(session: Session, transaction: Any) -> None:
+    # Fires for commit, rollback and close alike; only the outermost
+    # transaction ending means the entries are durable (or gone).
+    if transaction.parent is None:
+        _release(session)
+
+
 def _hold_lock_until_transaction_ends(db: Session) -> None:
     if db.info.get(_LOCK_FLAG):
         return  # this transaction already holds it (several entries in one request)
     if not _chain_lock.acquire(timeout=10):
         raise RuntimeError("audit log busy")
     db.info[_LOCK_FLAG] = True
-    sa_event.listen(db, "after_commit", _release, once=True)
-    sa_event.listen(db, "after_rollback", _release, once=True)
-    sa_event.listen(db, "after_soft_rollback", lambda s, _t: _release(s), once=True)
+    if not sa_event.contains(db, "after_transaction_end", _on_transaction_end):
+        sa_event.listen(db, "after_transaction_end", _on_transaction_end)
 
 
 def release_if_held(db: Session) -> None:
