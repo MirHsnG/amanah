@@ -13,7 +13,7 @@ Used on the report title page, slides and README. Leave a field as `[TODO]` if u
 | Team member 2 (name, roll no.) | Muhammad Abdullah Masood, 404593 |
 | Semester / year | [TODO] |
 | Presentation date | [TODO] |
-| Presentation length (minutes) | [TODO] |
+| Presentation length (minutes) | 10 (hard limit) |
 | Report length limit / format rules | [TODO] |
 | University report template provided? (yes + file path / no) | [TODO] |
 | Demo video length limit | [TODO] |
