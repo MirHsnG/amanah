@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import delete, or_
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.models import Challenge, SessionRow, User
+from app.models import AccessRequest, Challenge, File, SessionRow, ShareLink, User
 from app.models.base import utcnow
+from app.services.access import link_is_valid
+from app.services.files import purge_file, remove_blobs
 
 log = logging.getLogger("amanah.cleanup")
 INTERVAL_SECONDS = 600
 PENDING_TTL = timedelta(hours=24)
+TRASH_TTL = timedelta(days=30)
+LINK_GRACE = timedelta(days=7)
 
 
 def run_once(db: Session, settings: Settings) -> dict[str, int]:
@@ -37,14 +41,51 @@ def run_once(db: Session, settings: Settings) -> dict[str, int]:
         ),
     )
     _exec("challenges", delete(Challenge).where(Challenge.expires_at < now))
-    for hook in EXTRA_JOBS:
-        counts.update(hook(db, settings))
+    blob_paths = _purge_files(db, settings, now, counts)
+    _exec(
+        "links",
+        delete(ShareLink).where(ShareLink.kind == "link", ShareLink.expires_at < now - LINK_GRACE),
+    )
+    _expire_requests(db, now, counts)
     db.commit()
+    remove_blobs(settings, blob_paths)
     return counts
 
 
-# Later modules (files, links, approvals) register their own retention jobs here.
-EXTRA_JOBS: list = []  # type: ignore[type-arg]
+def _purge_files(
+    db: Session, settings: Settings, now: datetime, counts: dict[str, int]
+) -> list[str]:
+    paths: list[str] = []
+    # Trash older than 30 days (FR-FILE-10).
+    old_trash = db.scalars(select(File).where(File.deleted_at < now - TRASH_TTL)).all()
+    for f in old_trash:
+        paths += purge_file(db, settings, f)
+    counts["trash"] = len(old_trash)
+    # Quick Share files whose link is over: expired, used up or revoked.
+    quick = db.scalars(
+        select(File)
+        .join(ShareLink, ShareLink.file_id == File.id)
+        .where(File.is_anonymous.is_(True))
+    ).all()
+    n = 0
+    for f in quick:
+        li = db.scalar(select(ShareLink).where(ShareLink.file_id == f.id))
+        if li is None or not link_is_valid(li):
+            paths += purge_file(db, settings, f)
+            n += 1
+    counts["quick"] = n
+    return paths
+
+
+def _expire_requests(db: Session, now: datetime, counts: dict[str, int]) -> None:
+    rows = db.scalars(
+        select(AccessRequest).where(
+            AccessRequest.status == "approved", AccessRequest.grant_expires_at < now
+        )
+    ).all()
+    for r in rows:
+        r.status = "expired"
+    counts["grants_expired"] = len(rows)
 
 
 async def loop(factory: sessionmaker[Session], settings: Settings) -> None:

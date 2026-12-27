@@ -82,7 +82,7 @@ def test_upload_validation(alice) -> None:  # type: ignore[no-untyped-def]
         )
         assert r.status_code == 400, bad
     upload(alice)
-    row, ef2 = upload(alice)
+    row, _ = upload(alice)
     dup = dc.upload_meta(alice.user, dc.encrypt_file(b"y", "b", "t", row["id"], str(uuid.uuid4())))
     r = alice.client.post(
         "/api/files", data={"meta": json.dumps(dup)}, files={"blob": ("b", b"zz")}
@@ -119,7 +119,7 @@ def test_size_cap_and_quota(tmp_path, new_client, clock: Clock) -> None:  # type
 
 @pytest.mark.covers("FR-FILE-07", "UC-05")
 def test_owner_download_roundtrip(alice) -> None:  # type: ignore[no-untyped-def]
-    row, ef = upload(alice, b"round trip", "a.txt")
+    row, _ = upload(alice, b"round trip", "a.txt")
     v = row["current_version"]
     blob = alice.client.get(f"/api/files/{row['id']}/versions/{v['id']}/blob")
     assert blob.status_code == 200 and blob.headers["cache-control"] == "no-store"
