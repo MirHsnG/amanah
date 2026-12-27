@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Info, ShieldCheck, Upload, Users2, XCircle } from 'lucide-react'
+import { Download, Info, Share2, ShieldCheck, Upload, Users2, XCircle } from 'lucide-react'
 import { ClassificationBadge, EmptyState, FileIcon, GlassCard, Pill, Spinner, Table, VerifiedBadge, useToast, type Column } from '../../components'
 import { RowMenu, type MenuItem } from '../../components/files/RowMenu'
 import { ConfirmModal } from '../../components/files/Dialogs'
 import { DetailsDrawer } from '../../components/files/DetailsDrawer'
+import { ShareModal } from '../../components/sharing/ShareModal'
 import * as api from '../../api/files'
 import type { FileRow } from '../../api/files'
 import { errorText } from '../../api/client'
@@ -28,6 +29,7 @@ export default function SharedWithMe() {
   const { keys } = useVault()
   const ui = useFilesUi()
   const toast = useToast()
+  const [sharing, setSharing] = useState<{ row: FileRow; name: string } | null>(null)
   const qc = useQueryClient()
   const [detailsId, setDetailsId] = useState<string | null>(null)
   const [removing, setRemoving] = useState<{ row: FileRow; name: string } | null>(null)
@@ -56,6 +58,7 @@ export default function SharedWithMe() {
       { label: 'Verify sender', icon: ShieldCheck, onSelect: () => void run(row, false) },
       { label: 'Details', icon: Info, onSelect: () => setDetailsId(row.id) },
     ]
+    if (row.share?.allow_reshare && row.classification !== 'restricted') items.push({ label: 'Share', icon: Share2, onSelect: () => setSharing({ row, name }) })
     if (row.my_role === 'editor') items.push({ label: 'Upload new version', icon: Upload, onSelect: () => ui.openUpload({ kind: 'version', row, name }) })
     if (row.share) items.push({ label: 'Remove from my list', icon: XCircle, danger: true, onSelect: () => setRemoving({ row, name }) })
     return items
@@ -121,6 +124,7 @@ export default function SharedWithMe() {
         )}
       </GlassCard>
       <DetailsDrawer fileId={detailsId} onClose={() => setDetailsId(null)} />
+      <ShareModal row={sharing?.row ?? null} name={sharing?.name ?? ''} onClose={() => setSharing(null)} />
       <ConfirmModal
         open={removing !== null}
         title="Remove from your list?"

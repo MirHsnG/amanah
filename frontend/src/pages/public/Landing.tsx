@@ -19,8 +19,12 @@ import {
   UserCheck,
   type LucideIcon,
 } from 'lucide-react'
-import { Button, Dropzone, FileIcon, GlassCard, Input, Pill, Toggle, useToast } from '../../components'
-import { cn } from '../../lib/cn'
+import { Button, Dropzone, FileIcon, GlassCard, Pill, Toggle } from '../../components'
+import { LinkResult } from '../../components/sharing/LinkResult'
+import { ApiError, errorText } from '../../api/client'
+import { createQuick } from '../../api/public'
+import { detectType, stripMetadata } from '../../crypto'
+import { createQuickShare, QUICK_MAX_BYTES } from '../../sharing/quick'
 import { formatBytes } from '../../lib/format'
 
 const facts: Array<{ icon: LucideIcon; label: string }> = [
@@ -29,14 +33,58 @@ const facts: Array<{ icon: LucideIcon; label: string }> = [
   { icon: Smartphone, label: '2FA' },
 ]
 
+const QUICK_EXPIRY: Record<string, number> = { '1h': 1, '1d': 24, '7d': 168 }
+
+/** Quick Share (FR-LNK-06): encrypted in the browser, the key goes only into the link fragment. */
 function QuickShareCard() {
-  const toast = useToast()
-  const [tab, setTab] = useState<'file' | 'folder'>('file')
   const [file, setFile] = useState<File | null>(null)
   const [expires, setExpires] = useState('1d')
   const [maxDownloads, setMaxDownloads] = useState('5')
-  const [protect, setProtect] = useState(false)
-  const [password, setPassword] = useState('')
+  const [strip, setStrip] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [url, setUrl] = useState<string | null>(null)
+
+  function pick(f: File | undefined) {
+    setError('')
+    if (!f) return
+    if (f.size > QUICK_MAX_BYTES) {
+      setError(`Too large: Quick Share allows up to ${formatBytes(QUICK_MAX_BYTES)}. Create an account for bigger files.`)
+      return
+    }
+    setFile(f)
+  }
+
+  async function share() {
+    if (!file) return
+    setBusy(true)
+    setError('')
+    try {
+      let bytes = new Uint8Array(await file.arrayBuffer())
+      // Magic bytes decide, not the extension (FR-FILE-03).
+      const check = detectType(bytes, file.name)
+      if (!check.ok) throw new Error(check.reason ?? 'This file type is not allowed.')
+      if (strip && file.type.startsWith('image/')) {
+        const res = await stripMetadata(file)
+        if (res.stripped) bytes = res.bytes
+      }
+      const res = await createQuickShare(
+        bytes,
+        { name: file.name, type: file.type, size: bytes.length },
+        { expiresInHours: QUICK_EXPIRY[expires], maxDownloads: Number(maxDownloads) },
+        location.origin,
+        createQuick,
+      )
+      setUrl(res.url)
+      setFile(null)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 413) setError(`Too large: Quick Share allows up to ${formatBytes(QUICK_MAX_BYTES)}.`)
+      else if (err instanceof ApiError && err.status === 429) setError('Quick Share limit reached for now (5 per hour). Try again later or create a free account.')
+      else setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <GlassCard className="w-full max-w-md p-6">
@@ -46,76 +94,65 @@ function QuickShareCard() {
           <Lock className="h-3 w-3" /> No account needed
         </Pill>
       </div>
-      <div className="mb-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-medium" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'file'}
-          onClick={() => setTab('file')}
-          className={cn('rounded-lg py-1.5', tab === 'file' ? 'bg-white text-ink shadow-sm' : 'text-body')}
-        >
-          Add File
-        </button>
-        <button type="button" role="tab" aria-selected={false} disabled className="cursor-not-allowed rounded-lg py-1.5 text-muted">
-          Add Folder <span className="ml-1 rounded bg-white/70 px-1 text-[10px]">soon</span>
-        </button>
-      </div>
 
-      {file ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3">
-          <FileIcon name={file.name} mime={file.type} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-ink">{file.name}</p>
-            <p className="text-xs text-muted">{formatBytes(file.size)}</p>
-          </div>
-          <button type="button" aria-label="Remove file" onClick={() => setFile(null)} className="rounded-lg p-1.5 text-muted hover:bg-slate-100">
-            <Trash2 className="h-4 w-4" />
-          </button>
+      {url ? (
+        <div className="space-y-4">
+          <p className="text-sm text-body">Your file is encrypted and ready. Anyone with this link can download it until it expires.</p>
+          <LinkResult url={url} note="Copy it now: we cannot show it again." />
+          <Button variant="outline" className="w-full" onClick={() => setUrl(null)}>
+            Share another file
+          </Button>
         </div>
       ) : (
-        <Dropzone onFiles={(f) => setFile(f[0] ?? null)} hint="Up to 10 MB, encrypted before upload" />
-      )}
+        <>
+          {file ? (
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3">
+              <FileIcon name={file.name} mime={file.type} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-ink">{file.name}</p>
+                <p className="text-xs text-muted">{formatBytes(file.size)}</p>
+              </div>
+              <button type="button" aria-label="Remove file" onClick={() => setFile(null)} className="rounded-lg p-1.5 text-muted hover:bg-slate-100">
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <Dropzone onFiles={(f) => pick(f[0])} hint="One file, up to 10 MB, encrypted before upload" />
+          )}
 
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <label className="space-y-1 text-sm">
-          <span className="font-medium text-ink">Expires in</span>
-          <select className="field" value={expires} onChange={(e) => setExpires(e.target.value)}>
-            <option value="1h">1 hour</option>
-            <option value="1d">1 day</option>
-            <option value="7d">7 days</option>
-          </select>
-        </label>
-        <label className="space-y-1 text-sm">
-          <span className="font-medium text-ink">Max downloads</span>
-          <select className="field" value={maxDownloads} onChange={(e) => setMaxDownloads(e.target.value)}>
-            <option value="1">1</option>
-            <option value="5">5</option>
-            <option value="10">10</option>
-          </select>
-        </label>
-      </div>
-      <div className="mt-4 space-y-3">
-        <Toggle checked={protect} onChange={setProtect} label="Password protect" />
-        {protect && (
-          <Input
-            type="password"
-            icon={KeyRound}
-            placeholder="Link password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        )}
-      </div>
-      <Button
-        className="mt-5 w-full"
-        size="lg"
-        icon={<Lock className="h-4 w-4" />}
-        onClick={() => toast('Quick Share arrives in a later build')}
-      >
-        Encrypt &amp; Get Link
-      </Button>
-      <p className="mt-3 text-center text-xs text-muted">The key stays in the link after #. It never reaches our server.</p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-ink">Expires in</span>
+              <select className="field" value={expires} onChange={(e) => setExpires(e.target.value)}>
+                <option value="1h">1 hour</option>
+                <option value="1d">1 day</option>
+                <option value="7d">7 days</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-ink">Max downloads</span>
+              <select className="field" value={maxDownloads} onChange={(e) => setMaxDownloads(e.target.value)}>
+                <option value="1">1</option>
+                <option value="5">5</option>
+                <option value="10">10</option>
+              </select>
+            </label>
+          </div>
+          <div className="mt-4">
+            <Toggle checked={strip} onChange={setStrip} label="Remove photo metadata" />
+          </div>
+          {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+          <Button className="mt-5 w-full" size="lg" icon={<Lock className="h-4 w-4" />} loading={busy} disabled={!file} onClick={() => void share()}>
+            Encrypt &amp; Get Link
+          </Button>
+          <p className="mt-3 text-center text-xs text-muted">
+            The key stays in the link after #. It never reaches our server. Want a password?{' '}
+            <Link to="/signup" className="font-medium text-primary hover:underline">
+              Create a free account.
+            </Link>
+          </p>
+        </>
+      )}
     </GlassCard>
   )
 }
