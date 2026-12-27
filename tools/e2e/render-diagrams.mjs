@@ -23,7 +23,7 @@ for (const f of readdirSync(reports).filter((n) => n.endsWith('.md'))) {
 const mermaidJs = join(here, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js')
 
 const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL ?? 'msedge' })
-const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 2400, height: 1400 } })
+const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 2400, height: 2200 } })
 await page.setContent(`<!doctype html><html><body style="margin:0;background:#fff">
   <div id="c" style="display:inline-block;padding:16px"></div></body></html>`)
 await page.addScriptTag({ path: mermaidJs })
@@ -42,7 +42,7 @@ await page.evaluate(() =>
 let ok = 0
 const failed = []
 for (const [i, b] of blocks.entries()) {
-  const name = createHash('sha1').update(b.src).digest('hex').slice(0, 12) + (b.large ? '-lg' : '') + '.png'
+  const name = createHash('sha1').update(b.src).digest('hex').slice(0, 12) + (b.large ? '-lg' : '-hd') + '.png'
   const target = join(out, name)
   if (existsSync(target)) { ok++; continue }
   try {
@@ -53,16 +53,15 @@ for (const [i, b] of blocks.entries()) {
       const { svg } = await window.mermaid.render(id, src)
       const c = document.getElementById('c')
       c.innerHTML = svg
-      if (large) {
-        // Slides: scale the vector SVG up before rasterising so it stays sharp
-        // on a projector (about 2200 CSS px wide, x2 device pixels).
-        const el = c.querySelector('svg')
-        const vb = el.viewBox.baseVal
-        const scale = Math.min(2200 / vb.width, 1250 / vb.height)
-        el.style.maxWidth = 'none'
-        el.setAttribute('width', String(Math.round(vb.width * scale)))
-        el.setAttribute('height', String(Math.round(vb.height * scale)))
-      }
+      // Scale the vector SVG up before rasterising so it stays sharp when
+      // placed large: slides about 2200 CSS px wide, report figures about
+      // 2000 px on the long side (x2 device pixels in both cases).
+      const el = c.querySelector('svg')
+      const vb = el.viewBox.baseVal
+      const scale = large ? Math.min(2200 / vb.width, 1250 / vb.height) : Math.max(1, 2000 / Math.max(vb.width, vb.height))
+      el.style.maxWidth = 'none'
+      el.setAttribute('width', String(Math.round(vb.width * scale)))
+      el.setAttribute('height', String(Math.round(vb.height * scale)))
     }, { src: b.src, id: `d${i}`, large: b.large })
     await page.locator('#c').screenshot({ path: target })
     ok++

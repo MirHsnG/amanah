@@ -34,10 +34,10 @@ INLINE = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_|\[[^\
 def setup_styles(doc: Document) -> None:
     st = doc.styles["Normal"]
     st.font.name = "Calibri"
-    st.font.size = Pt(11)
+    st.font.size = Pt(10.5)
     st.font.color.rgb = BODY
     st.paragraph_format.space_after = Pt(6)
-    st.paragraph_format.line_spacing = 1.5
+    st.paragraph_format.line_spacing = 1.15  # concise report: 15-20 pages (student's limit)
     for name, size, color in (("Heading 1", 18, INK), ("Heading 2", 14, PRIMARY), ("Heading 3", 12, INK), ("Heading 4", 11, INK)):
         h = doc.styles[name]
         h.font.name = "Calibri"
@@ -48,7 +48,7 @@ def setup_styles(doc: Document) -> None:
         h.paragraph_format.space_after = Pt(6)
         h.paragraph_format.keep_with_next = True
         # Only chapters start on a new page (lower levels inherit from Heading 1).
-        h.paragraph_format.page_break_before = name == "Heading 1"
+        h.paragraph_format.page_break_before = False  # concise report: chapters flow on
     cap = doc.styles["Caption"]
     cap.font.size = Pt(9.5)
     cap.font.italic = True
@@ -68,8 +68,8 @@ def setup_styles(doc: Document) -> None:
     for name in ("List Bullet", "List Number", "List Bullet 2", "List Number 2"):
         doc.styles[name].paragraph_format.line_spacing = 1.3
     for sec in doc.sections:
-        sec.left_margin = sec.right_margin = Cm(2.54)
-        sec.top_margin = sec.bottom_margin = Cm(2.54)
+        sec.left_margin = sec.right_margin = Cm(2.0)
+        sec.top_margin = sec.bottom_margin = Cm(2.0)
 
 
 def caption_style(text: str) -> str:
@@ -136,7 +136,7 @@ def add_table(doc: Document, rows: list[list[str]]) -> None:
     doc.add_paragraph()
 
 
-def add_image(doc: Document, path: Path, caption: str | None, width_cm: float = 15.5, max_h_cm: float = 8.5) -> None:
+def add_image(doc: Document, path: Path, caption: str | None, width_cm: float = 15.5, max_h_cm: float = 9.0) -> None:
     if not path.exists():
         missing.append(str(path.relative_to(ROOT)))
         p = doc.add_paragraph()
@@ -160,7 +160,7 @@ def add_image(doc: Document, path: Path, caption: str | None, width_cm: float = 
 
 
 def diagram_path(src: str) -> Path:
-    return DIAGRAMS / (hashlib.sha1(src.strip().encode()).hexdigest()[:12] + ".png")
+    return DIAGRAMS / (hashlib.sha1(src.strip().encode()).hexdigest()[:12] + "-hd.png")
 
 
 def split_row(line: str) -> list[str]:
@@ -208,7 +208,8 @@ def render(doc: Document, text: str, base: Path, shift: int = 0) -> None:
                 if j < len(lines) and re.match(r"^\*(Figure|Table)[^*]+\*$", lines[j].strip()):
                     cap = lines[j].strip().strip("*")
                     i = j + 1
-                add_image(doc, diagram_path(src), cap)
+                tall = src.lstrip().startswith("sequenceDiagram")
+                add_image(doc, diagram_path(src), cap, max_h_cm=12.5 if tall else 9.0)
             else:
                 p = doc.add_paragraph()
                 r = p.add_run(src)
@@ -253,11 +254,19 @@ def render(doc: Document, text: str, base: Path, shift: int = 0) -> None:
         m = re.match(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$", line)
         if m:
             flush()
-            style = "List Number" if m.group(2)[0].isdigit() else "List Bullet"
-            if len(m.group(1)) >= 2:
-                style += " 2"
-            p = doc.add_paragraph(style=style)
-            add_inline(p, m.group(3))
+            if m.group(2)[0].isdigit():
+                # Explicit numbers: Word's List Number style keeps counting
+                # across separate lists (1, 2, 3 ... then 4, 5 in the next list).
+                p = doc.add_paragraph()
+                p.paragraph_format.left_indent = Cm(0.9 + (0.6 if len(m.group(1)) >= 2 else 0))
+                p.paragraph_format.first_line_indent = Cm(-0.6)
+                p.paragraph_format.space_after = Pt(2)
+                p.add_run(m.group(2).rstrip(".)") + ".\t")
+                add_inline(p, m.group(3))
+            else:
+                style = "List Bullet 2" if len(m.group(1)) >= 2 else "List Bullet"
+                p = doc.add_paragraph(style=style)
+                add_inline(p, m.group(3))
             i += 1
             continue
         if re.match(r"^\*(Figure|Table)[^*]+\*$", s):
@@ -301,7 +310,7 @@ def add_field(doc: Document, instruction: str, placeholder: str) -> None:
 def add_toc(doc: Document) -> None:
     p = doc.add_paragraph()
     run = p.add_run()
-    for tag, text in (("begin", None), (None, 'TOC \\o "1-2" \\h \\z \\u'), ("separate", None), ("end", None)):
+    for tag, text in (("begin", None), (None, 'TOC \\o "1-1" \\h \\z \\u'), ("separate", None), ("end", None)):
         if tag:
             el = OxmlElement("w:fldChar")
             el.set(qn("w:fldCharType"), tag)

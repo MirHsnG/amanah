@@ -18,7 +18,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.shared import Cm, Pt, RGBColor
 
 import mdocx
-from mdocx import ROOT, add_field, add_page_numbers, add_table, add_toc, new_document, render
+from mdocx import ROOT, add_field, add_page_numbers, add_table, add_toc, new_document, render  # noqa: F401
 
 REPORTS = ROOT / "docs" / "reports"
 OUT = ROOT / "deliverables"
@@ -165,6 +165,21 @@ def api_appendix(doc) -> None:  # type: ignore[no-untyped-def]
     render(doc, section, ROOT / "docs")
 
 
+def set_pdf_metadata(pdf_path: Path) -> None:
+    """Authorship metadata in the PDF itself (G-8)."""
+    import pymupdf
+
+    doc = pymupdf.open(str(pdf_path))
+    meta = doc.metadata or {}
+    meta.update({"author": "Hasan Anser; Muhammad Abdullah Masood", "title": pdf_path.stem.replace("-", " "),
+                 "subject": "CS-484 Information Security", "creator": "", "producer": ""})  # fmt: skip
+    doc.set_metadata(meta)
+    tmp = pdf_path.with_suffix(".tmp.pdf")
+    doc.save(str(tmp), garbage=3, deflate=True)
+    doc.close()
+    tmp.replace(pdf_path)
+
+
 def word_finish(docx_path: Path, pdf_path: Path) -> None:
     """Update the TOC with Word and export a PDF. Falls back to docx2pdf."""
     try:
@@ -184,6 +199,7 @@ def word_finish(docx_path: Path, pdf_path: Path) -> None:
             d.Close(False)
         finally:
             word.Quit()
+        set_pdf_metadata(pdf_path)
     except Exception as exc:  # noqa: BLE001
         print(f"Word automation failed ({exc}); trying docx2pdf", file=sys.stderr)
         from docx2pdf import convert
@@ -211,16 +227,22 @@ def main() -> None:
     # Front matter: roman page numbers, title page unnumbered.
     abstract, chapters = split_abstract(head)
     abstract = re.sub(r"^#+\s*Abstract", "# Abstract", abstract, flags=re.M)
+    doc.add_page_break()
     render(doc, abstract, REPORTS)
     doc.add_heading("Contents", level=1)
     add_toc(doc)
-    doc.add_heading("List of Figures", level=1)
-    add_field(doc, 'TOC \\h \\z \\t "Figure Caption,1"', "Update fields to build the list of figures.")
-    doc.add_heading("List of Tables", level=1)
-    add_field(doc, 'TOC \\h \\z \\t "Table Caption,1"', "Update fields to build the list of tables.")
     abbr = read("abbreviations.md", info, extra)
     if abbr:
-        render(doc, abbr, REPORTS)
+        # Two term/meaning pairs per row: half the length of a one-column list.
+        rows = [r for r in abbr.splitlines() if r.startswith("|") and not re.match(r"^\|\s*-", r)]
+        pairs = [[c.strip() for c in r.strip().strip("|").split("|")][:2] for r in rows[1:]]
+        half = (len(pairs) + 1) // 2
+        table = [["Term", "Meaning", "Term", "Meaning"]]
+        for i in range(half):
+            right = pairs[i + half] if i + half < len(pairs) else ["", ""]
+            table.append(pairs[i] + right)
+        doc.add_heading("Abbreviations", level=1)
+        add_table(doc, table)
     doc.add_section(WD_SECTION.NEW_PAGE)
     # Look the sections up after adding: python-docx moves the body-level
     # section properties to the new (last) section.
@@ -236,9 +258,10 @@ def main() -> None:
 
     pol = read("policies.md", info, extra)
     if pol:
+        doc.add_page_break()
         pol = re.sub(r"^# .*$", "# Appendix A: Security policies (ISMS)", pol, count=1, flags=re.M)
         render(doc, pol, REPORTS)
-    risk_register_appendix(doc)
+    # The full register is delivered as Amanah-Risk-Register.xlsx (page limit).
     add_page_numbers(doc)
 
     cp = doc.core_properties

@@ -32,3 +32,27 @@ def logo() -> None:
 if __name__ == "__main__":
     logo()
     print("logo written")
+
+
+def combine(paths: list[Path], out: Path, cols: int, gap: int = 24, cell_w: int = 1400) -> None:
+    """Tile figures into one image (white background) to save report space."""
+    from PIL import Image
+
+    ims = [Image.open(p).convert("RGB") for p in paths]
+    ims = [im.resize((cell_w, int(im.height * cell_w / im.width))) for im in ims]
+    rows = (len(ims) + cols - 1) // cols
+    cell_h = max(im.height for im in ims)
+    canvas = Image.new("RGB", (cols * cell_w + (cols - 1) * gap, rows * cell_h + (rows - 1) * gap), "white")
+    for i, im in enumerate(ims):
+        canvas.paste(im, ((i % cols) * (cell_w + gap), (i // cols) * (cell_h + gap)))
+    canvas.save(out)
+
+
+def report_figures() -> None:
+    combine([OUT / "heatmap-inherent.png", OUT / "heatmap-residual.png"], OUT / "heatmaps-combined.png", cols=2)
+    combine([OUT / f"{n}.png" for n in ("my-files", "share-modal", "security-center", "attack-lab")], OUT / "screens-grid.png", cols=2)
+    print("combined figures written")
+
+
+if __name__ == "__main__" and len(__import__("sys").argv) > 1:
+    report_figures()
