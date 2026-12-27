@@ -70,8 +70,6 @@ def create_link(
     f = db.get(File, file_id)
     require(db, auth.user, Action.CREATE_LINK, f)  # owner only
     assert f is not None  # noqa: S101
-    if f.classification == "restricted":
-        raise AppError("Restricted files cannot have share links.", code="links_disabled")
     if body.has_password != (body.link_salt is not None):
         raise AppError("A password link needs its salt.", code="validation_error")
     if len(b64u_decode(body.wrapped_key)) != 48:

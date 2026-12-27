@@ -202,13 +202,18 @@ def require(
             return Grant("approver")
         raise NotFound()
 
+    restricted = file.classification == "restricted"
+    # Restricted files are reachable only through approvals: no direct shares
+    # and no links, not even by the owner (FR-APR-02).
+    if restricted and action in (Action.SHARE, Action.CREATE_LINK):
+        raise NotFound()
+
     if is_owner:
         return Grant("owner")
 
     if action in OWNER_ONLY:
         raise NotFound()
 
-    restricted = file.classification == "restricted"
     share = _my_share(db, file, user)
     share_ok = share is not None and share.role != "owner" and share_is_valid(share, file)
 

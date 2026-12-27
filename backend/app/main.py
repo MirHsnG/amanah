@@ -18,6 +18,7 @@ from app.errors import error_body, install_error_handlers
 from app.routers import (
     account,
     admin,
+    approvals,
     auth,
     files,
     folders,
@@ -64,7 +65,20 @@ def create_app(settings: Settings | None = None, *, run_jobs: bool = True) -> Fa
     )
     app.add_middleware(CSRFMiddleware, https=settings.https)
     app.add_middleware(SecurityHeadersMiddleware, https=settings.https)
-    for module in (health, auth, account, users, folders, files, shares, links, public, admin, lab):
+    for module in (
+        health,
+        auth,
+        account,
+        users,
+        folders,
+        files,
+        shares,
+        links,
+        public,
+        approvals,
+        admin,
+        lab,
+    ):
         app.include_router(module.router, prefix="/api")
     _mount_frontend(app, FRONTEND_DIST)
     return app

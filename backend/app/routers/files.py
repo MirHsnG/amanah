@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi import File as FormFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -24,8 +24,16 @@ from app.models import (
 )
 from app.models.base import utcnow
 from app.routers.folders import own_folder
-from app.schemas.files import IntegrityIn, MoveIn, RenameIn, UploadMeta, VersionMeta
-from app.services import audit, signatures, storage
+from app.schemas.files import (
+    ClassificationIn,
+    IntegrityIn,
+    MoveIn,
+    RenameIn,
+    RotateMeta,
+    UploadMeta,
+    VersionMeta,
+)
+from app.services import audit, restricted, signatures, storage
 from app.services import files as fs
 from app.services.access import Action, consume_download, link_is_valid, require, share_is_valid
 from app.services.encoding import b64u_decode
@@ -399,3 +407,131 @@ def delete_permanent(
     db.commit()
     fs.remove_blobs(settings, paths)
     return {"ok": True}
+
+
+@router.put("/{file_id}/classification")
+def set_classification(
+    file_id: str,
+    body: ClassificationIn,
+    auth: Auth = Depends(current_auth),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """FR-FILE-05 / FR-APR-01. Restricted needs 3 approvers holding Shamir shares."""
+    f = _file(db, file_id)
+    require(db, auth.user, Action.CLASSIFY, f)
+    assert f is not None  # noqa: S101
+    old = f.classification
+    if body.classification == "restricted":
+        restricted.check_approvers(db, f, body.approvers)
+        restricted.require_rotation_done(db, f)
+        assert body.approvers is not None  # noqa: S101
+        restricted.set_approvers(db, f, body.approvers)
+    else:
+        if body.approvers:
+            raise AppError("Approvers are only for Restricted files.", code="validation_error")
+        if old == "restricted":
+            db.execute(delete(RestrictedShare).where(RestrictedShare.file_id == f.id))
+            restricted.close_open_requests(db, f)
+    f.classification = body.classification
+    f.updated_at = utcnow()
+    audit.append(
+        db, settings, auth.actor, "classification_changed", target_type="file", target_id=f.id,
+        details={"from": old, "to": body.classification},
+    )  # fmt: skip
+    db.commit()
+    return {"ok": True, "classification": f.classification}
+
+
+@router.post("/{file_id}/rotate")
+def rotate_key(
+    file_id: str,
+    meta: str = Form(...),
+    blobs: list[UploadFile] = FormFile(...),
+    auth: Auth = Depends(current_auth),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """SDS 5.9: every version re-encrypted under a new key, replaced atomically.
+
+    Each blob part's filename is its version id. Old wrapped keys are deleted,
+    links revoked and the key epoch bumped, so a revoked recipient's cached key
+    no longer opens anything new.
+    """
+    f = _file(db, file_id)
+    require(db, auth.user, Action.ROTATE, f)
+    assert f is not None  # noqa: S101
+    m = fs.parse_meta(RotateMeta, meta)
+    if m.key_epoch != f.key_epoch:
+        raise Conflict("The file changed meanwhile. Reload and try again.", code="stale_epoch")
+    versions = {v.id: v for v in db.scalars(select(FileVersion).where(FileVersion.file_id == f.id))}
+    by_id = {rv.version_id: rv for rv in m.versions}
+    parts = {(b.filename or ""): b for b in blobs}
+    if set(by_id) != set(versions) or set(parts) != set(versions):
+        raise AppError("Send every version exactly once.", code="validation_error")
+    old_keys = {k.user_id: k for k in db.scalars(select(FileKey).where(FileKey.file_id == f.id))}
+    new_users = {k.user_id for k in m.wrapped_keys}
+    if auth.user.id not in new_users or len(new_users) != len(m.wrapped_keys):
+        raise AppError("Include your own wrapped key once.", code="validation_error")
+    if not new_users <= set(old_keys):
+        raise AppError("Rotation cannot add new recipients.", code="validation_error")
+    if f.classification == "restricted":
+        restricted.check_approvers(db, f, m.approver_shares)
+        if new_users != {auth.user.id}:
+            raise AppError(
+                "Restricted files cannot have direct recipients.", code="validation_error"
+            )
+    elif m.approver_shares:
+        raise AppError("Approver shares are only for Restricted files.", code="validation_error")
+
+    stored: list[str] = []
+    new_meta: dict[str, tuple[Any, str, str]] = {}
+    try:
+        for vid, rv in by_id.items():
+            blob, content_hash, meta_hash = fs.store_verified_blob(
+                db, settings, auth.actor, blob=parts[vid], file_id=f.id, version_id=vid,
+                signer=auth.user, meta_ct=rv.meta_ct, signature=rv.signature,
+                max_bytes=storage.max_ciphertext(settings.max_file_mb),
+            )  # fmt: skip
+            stored.append(blob.rel_path)
+            new_meta[vid] = (blob, content_hash, meta_hash)
+        old_paths = [v.blob_path for v in versions.values()]
+        for vid, v in versions.items():
+            rv = by_id[vid]
+            blob, content_hash, meta_hash = new_meta[vid]
+            v.content_iv, v.meta_iv, v.meta_ct = rv.content_iv, rv.meta_iv, rv.meta_ct
+            v.blob_path, v.blob_size = blob.rel_path, blob.size
+            v.content_sha256, v.meta_sha256 = content_hash, meta_hash
+            v.signature, v.signer_id = rv.signature, auth.user.id
+        f.key_epoch += 1
+        for k in old_keys.values():
+            db.delete(k)
+        db.flush()
+        for nk in m.wrapped_keys:
+            old = old_keys[nk.user_id]
+            db.add(
+                FileKey(
+                    file_id=f.id, user_id=nk.user_id, key_epoch=f.key_epoch,
+                    wrapped_key=nk.wrapped_key, role=old.role, granted_by=old.granted_by,
+                    allow_reshare=old.allow_reshare, expires_at=old.expires_at,
+                    max_downloads=old.max_downloads, downloads=old.downloads,
+                )
+            )  # fmt: skip
+        now = utcnow()
+        for li in db.scalars(select(ShareLink).where(ShareLink.file_id == f.id)):
+            li.revoked_at = li.revoked_at or now
+        if f.classification == "restricted" and m.approver_shares:
+            restricted.set_approvers(db, f, m.approver_shares)
+            restricted.close_open_requests(db, f)
+        f.updated_at = now
+        audit.append(
+            db, settings, auth.actor, "key_rotated", target_type="file", target_id=f.id,
+            details={"epoch": f.key_epoch, "versions": len(versions), "kept": len(new_users) - 1},
+        )  # fmt: skip
+        db.commit()
+    except BaseException:
+        db.rollback()
+        fs.remove_blobs(settings, stored)
+        raise
+    fs.remove_blobs(settings, old_paths)
+    return {"ok": True, "key_epoch": f.key_epoch}

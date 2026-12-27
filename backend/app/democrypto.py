@@ -291,3 +291,50 @@ def quick_access(file_key: bytes) -> tuple[str, str]:
     """-> (access_token, access_hash) for Quick Share."""
     token = hkdf(file_key, "amanah/v1/quick-access")
     return b64u_encode(token), b64u_encode(hashlib.sha256(token).digest())
+
+
+# ---- Shamir's Secret Sharing over GF(2^8), AES polynomial 0x11B (SDS 5.8) ----
+
+
+def _gf_mul(a: int, b: int) -> int:
+    r = 0
+    while b:
+        if b & 1:
+            r ^= a
+        a <<= 1
+        if a & 0x100:
+            a ^= 0x11B
+        b >>= 1
+    return r
+
+
+def _gf_inv(a: int) -> int:
+    # a^254 = a^-1 in GF(2^8)
+    r, base, e = 1, a, 254
+    while e:
+        if e & 1:
+            r = _gf_mul(r, base)
+        base = _gf_mul(base, base)
+        e >>= 1
+    return r
+
+
+def shamir_split(secret: bytes, n: int = 3) -> list[tuple[int, bytes]]:
+    """Threshold 2: f(x) = s + a*x per byte, shares at x = 1..n."""
+    coeffs = os.urandom(len(secret))
+    shares = []
+    for x in range(1, n + 1):
+        shares.append((x, bytes(s ^ _gf_mul(a, x) for s, a in zip(secret, coeffs, strict=True))))
+    return shares
+
+
+def shamir_combine(shares: list[tuple[int, bytes]]) -> bytes:
+    (x1, y1), (x2, y2) = shares[:2]
+    # Lagrange at 0: l1 = x2/(x1^x2), l2 = x1/(x1^x2)
+    d = _gf_inv(x1 ^ x2)
+    l1, l2 = _gf_mul(x2, d), _gf_mul(x1, d)
+    return bytes(_gf_mul(a, l1) ^ _gf_mul(b, l2) for a, b in zip(y1, y2, strict=True))
+
+
+def encode_share(x: int, y: bytes) -> bytes:
+    return bytes([x]) + y

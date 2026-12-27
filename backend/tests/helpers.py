@@ -85,6 +85,9 @@ def auth_key_b64(u: dc.ClientUser, password: str | None = None) -> str:
 
 
 def register(client: TestClient, u: dc.ClientUser, clock: Clock) -> Session:
+    from app.services.ratelimit import limiter
+
+    limiter.reset()  # tests register many users from one IP (5/hour in production)
     csrf_client(client)
     r = client.post("/api/auth/register", json=u.register_body())
     assert r.status_code == 200, r.text
