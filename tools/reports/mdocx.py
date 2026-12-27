@@ -1,0 +1,292 @@
+"""A small Markdown-to-DOCX converter for the report sources in docs/reports.
+
+Supports the subset the chapters use: headings, paragraphs, bullet and
+numbered lists, pipe tables, images with captions, Mermaid blocks (replaced by
+their pre-rendered PNG), code blocks, italic caption lines and inline
+**bold**, *italic*, `code` and [links](url).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+from docx import Document
+from docx.enum.section import WD_ORIENT
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Pt, RGBColor
+
+ROOT = Path(__file__).resolve().parents[2]
+DIAGRAMS = ROOT / "deliverables" / "figures" / "diagrams"
+PRIMARY = RGBColor(0x2F, 0x6B, 0xFF)
+INK = RGBColor(0x0B, 0x0B, 0x0F)
+BODY = RGBColor(0x37, 0x41, 0x51)
+
+missing: list[str] = []
+
+INLINE = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_|\[[^\]]+\]\([^)]+\))")
+
+
+def setup_styles(doc: Document) -> None:
+    st = doc.styles["Normal"]
+    st.font.name = "Calibri"
+    st.font.size = Pt(11)
+    st.font.color.rgb = BODY
+    st.paragraph_format.space_after = Pt(6)
+    st.paragraph_format.line_spacing = 1.15
+    for name, size, color in (("Heading 1", 18, INK), ("Heading 2", 14, PRIMARY), ("Heading 3", 12, INK)):
+        h = doc.styles[name]
+        h.font.name = "Calibri"
+        h.font.size = Pt(size)
+        h.font.bold = True
+        h.font.color.rgb = color
+        h.paragraph_format.space_before = Pt(14 if name == "Heading 1" else 10)
+        h.paragraph_format.space_after = Pt(6)
+        h.paragraph_format.keep_with_next = True
+    cap = doc.styles["Caption"]
+    cap.font.size = Pt(9)
+    cap.font.italic = True
+    cap.font.color.rgb = RGBColor(0x4B, 0x55, 0x63)
+    for sec in doc.sections:
+        sec.left_margin = sec.right_margin = Cm(2.3)
+        sec.top_margin = sec.bottom_margin = Cm(2.2)
+
+
+def add_inline(par, text: str) -> None:  # type: ignore[no-untyped-def]
+    for part in INLINE.split(text):
+        if not part:
+            continue
+        if part.startswith("**") and part.endswith("**"):
+            par.add_run(part[2:-2]).bold = True
+        elif part.startswith("`") and part.endswith("`"):
+            r = par.add_run(part[1:-1])
+            r.font.name = "Consolas"
+            r.font.size = Pt(9.5)
+        elif (part.startswith("*") and part.endswith("*")) or (part.startswith("_") and part.endswith("_")):
+            par.add_run(part[1:-1]).italic = True
+        elif part.startswith("["):
+            m = re.match(r"\[([^\]]+)\]\(([^)]+)\)", part)
+            par.add_run(m.group(1) if m else part)
+        else:
+            par.add_run(part.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+
+
+def shade(cell, hex_color: str) -> None:  # type: ignore[no-untyped-def]
+    tc_pr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), hex_color)
+    tc_pr.append(shd)
+
+
+def add_table(doc: Document, rows: list[list[str]]) -> None:
+    ncols = max(len(r) for r in rows)
+    table = doc.add_table(rows=0, cols=ncols)
+    table.style = "Table Grid"
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    small = ncols >= 6 or sum(len(c) for r in rows for c in r) > 2500
+    for i, r in enumerate(rows):
+        cells = table.add_row().cells
+        for j in range(ncols):
+            text = r[j] if j < len(r) else ""
+            p = cells[j].paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
+            add_inline(p, text.replace("<br>", "\n"))
+            for run in p.runs:
+                run.font.size = Pt(7.5 if small else 9)
+                if i == 0:
+                    run.bold = True
+                    run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+            if i == 0:
+                shade(cells[j], "2F6BFF")
+            elif i % 2 == 0:
+                shade(cells[j], "EEF4FF")
+    doc.add_paragraph()
+
+
+def add_image(doc: Document, path: Path, caption: str | None, width_cm: float = 15.5) -> None:
+    if not path.exists():
+        missing.append(str(path.relative_to(ROOT)))
+        p = doc.add_paragraph()
+        r = p.add_run(f"[Figure not available: {path.name}]")
+        r.italic = True
+    else:
+        doc.add_picture(str(path), width=Cm(width_cm))
+        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    if caption:
+        doc.add_paragraph(caption, style="Caption").alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
+def diagram_path(src: str) -> Path:
+    return DIAGRAMS / (hashlib.sha1(src.strip().encode()).hexdigest()[:12] + ".png")
+
+
+def split_row(line: str) -> list[str]:
+    line = line.strip().strip("|")
+    return [c.strip() for c in re.split(r"(?<!\\)\|", line)]
+
+
+def render(doc: Document, text: str, base: Path, shift: int = 0) -> None:
+    """Append markdown `text` (relative image paths resolved from `base`)."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    i = 0
+    para: list[str] = []
+
+    def flush() -> None:
+        if para:
+            p = doc.add_paragraph()
+            add_inline(p, " ".join(s.strip() for s in para))
+            para.clear()
+
+    while i < len(lines):
+        line = lines[i]
+        s = line.strip()
+        if s.startswith("<!--"):
+            flush()
+            while i < len(lines) and "-->" not in lines[i]:
+                i += 1
+            i += 1
+            continue
+        if s.startswith("```"):
+            flush()
+            lang = s[3:].strip()
+            body = []
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                body.append(lines[i])
+                i += 1
+            i += 1
+            src = "\n".join(body)
+            if lang == "mermaid":
+                cap = None
+                # A caption line directly after the block belongs to the figure.
+                j = i
+                while j < len(lines) and not lines[j].strip():
+                    j += 1
+                if j < len(lines) and re.match(r"^\*(Figure|Table)[^*]+\*$", lines[j].strip()):
+                    cap = lines[j].strip().strip("*")
+                    i = j + 1
+                add_image(doc, diagram_path(src), cap)
+            else:
+                p = doc.add_paragraph()
+                r = p.add_run(src)
+                r.font.name = "Consolas"
+                r.font.size = Pt(8.5)
+                p.paragraph_format.left_indent = Cm(0.5)
+            continue
+        if not s or s == "---":
+            flush()
+            i += 1
+            continue
+        m = re.match(r"^(#{1,4})\s+(.*)$", s)
+        if m:
+            flush()
+            level = min(len(m.group(1)) + shift, 4)
+            doc.add_heading(m.group(2).strip(), level=level)
+            i += 1
+            continue
+        m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)", s)
+        if m:
+            flush()
+            add_image(doc, (base / m.group(2)).resolve(), m.group(1) or None)
+            i += 1
+            # skip a duplicate italic caption line right after (blank lines allowed)
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j < len(lines) and re.match(r"^\*(Figure)[^*]+\*$", lines[j].strip()):
+                i = j + 1
+            continue
+        if s.startswith("|"):
+            flush()
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = split_row(lines[i])
+                if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                    rows.append([c.replace("\\|", "|") for c in cells])
+                i += 1
+            if rows:
+                add_table(doc, rows)
+            continue
+        m = re.match(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$", line)
+        if m:
+            flush()
+            style = "List Number" if m.group(2)[0].isdigit() else "List Bullet"
+            if len(m.group(1)) >= 2:
+                style += " 2"
+            p = doc.add_paragraph(style=style)
+            add_inline(p, m.group(3))
+            i += 1
+            continue
+        if re.match(r"^\*(Figure|Table)[^*]+\*$", s):
+            flush()
+            doc.add_paragraph(s.strip("*"), style="Caption").alignment = WD_ALIGN_PARAGRAPH.CENTER
+            i += 1
+            continue
+        if s.startswith(">"):
+            flush()
+            p = doc.add_paragraph()
+            p.paragraph_format.left_indent = Cm(0.8)
+            add_inline(p, s.lstrip("> "))
+            for r in p.runs:
+                r.italic = True
+            i += 1
+            continue
+        para.append(line)
+        i += 1
+    flush()
+
+
+def add_toc(doc: Document) -> None:
+    p = doc.add_paragraph()
+    run = p.add_run()
+    for tag, text in (("begin", None), (None, 'TOC \\o "1-2" \\h \\z \\u'), ("separate", None), ("end", None)):
+        if tag:
+            el = OxmlElement("w:fldChar")
+            el.set(qn("w:fldCharType"), tag)
+            if tag == "separate":
+                run._r.append(el)
+                t = OxmlElement("w:t")
+                t.text = "Right-click and choose Update Field to build the table of contents."
+                run._r.append(t)
+                continue
+            run._r.append(el)
+        else:
+            instr = OxmlElement("w:instrText")
+            instr.set(qn("xml:space"), "preserve")
+            instr.text = text
+            run._r.append(instr)
+
+
+def add_page_numbers(doc: Document) -> None:
+    for sec in doc.sections:
+        p = sec.footer.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = p.add_run()
+        for tag, text in (("begin", None), (None, "PAGE"), ("end", None)):
+            if tag:
+                el = OxmlElement("w:fldChar")
+                el.set(qn("w:fldCharType"), tag)
+                run._r.append(el)
+            else:
+                instr = OxmlElement("w:instrText")
+                instr.text = text
+                run._r.append(instr)
+        run.font.size = Pt(9)
+
+
+def landscape(doc: Document) -> None:
+    sec = doc.sections[-1]
+    sec.orientation = WD_ORIENT.LANDSCAPE
+    sec.page_width, sec.page_height = sec.page_height, sec.page_width
+
+
+def new_document() -> Document:
+    doc = Document()
+    setup_styles(doc)
+    return doc
