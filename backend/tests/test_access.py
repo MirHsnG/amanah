@@ -114,8 +114,13 @@ def test_restricted_rules(app, world) -> None:  # type: ignore[no-untyped-def]
         assert not _allowed(db, s["owner"].user.id, Action.REQUEST_ACCESS, f.id)
         assert _allowed(db, s["stranger"].user.id, Action.APPROVE, f.id)
         assert not _allowed(db, s["viewer"].user.id, Action.APPROVE, f.id)
-        req = AccessRequest(file_id=f.id, requester_id=s["viewer"].user.id, reason="r", status="approved",
-                            grant_expires_at=datetime.now(UTC) + timedelta(hours=24))  # fmt: skip
+        req = AccessRequest(
+            file_id=f.id,
+            requester_id=s["viewer"].user.id,
+            reason="r",
+            status="approved",
+            grant_expires_at=datetime.now(UTC) + timedelta(hours=24),
+        )
         db.add(req)
         db.commit()
         grant = require(db, db.get(User, s["viewer"].user.id), Action.DOWNLOAD, f)

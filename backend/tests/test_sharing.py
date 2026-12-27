@@ -96,11 +96,14 @@ def test_revoke_and_role_change(trio) -> None:  # type: ignore[no-untyped-def]
     vmeta = json.dumps(
         {k: m[k] for k in ("version_id", "content_iv", "meta_iv", "meta_ct", "signature")}
     )
-    post = lambda: bob.client.post(
-        f"/api/files/{row['id']}/versions",
-        data={"meta": vmeta},
-        files={"blob": ("b", ef2.content_ct)},
-    )
+
+    def post():
+        return bob.client.post(
+            f"/api/files/{row['id']}/versions",
+            data={"meta": vmeta},
+            files={"blob": ("b", ef2.content_ct)},
+        )
+
     assert post().status_code == 404  # viewer cannot upload versions
     assert (
         bob.client.patch(f"/api/shares/{share['id']}", json={"role": "editor"}).status_code == 404
