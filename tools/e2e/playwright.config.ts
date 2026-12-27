@@ -1,11 +1,14 @@
 import { defineConfig } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 // A throwaway data folder per run: the real data/ is never touched.
 const dataDir = process.env.E2E_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'amanah-e2e-'))
-const backend = resolve(__dirname, '../../backend')
+const backend = resolve(here, '../../backend')
 const PORT = 8765
 
 export default defineConfig({
