@@ -136,6 +136,7 @@ def title_page(doc, info: dict[str, str]) -> None:  # type: ignore[no-untyped-de
     line(f"Submitted by: {team_s or '[TEAM]'}", 12)
     doc.add_paragraph()
     line(v("Semester / year", "[DATE]"), 12)
+    line("Source code: https://github.com/MirHsnG/amanah", 11, False, RGBColor(0x2F, 0x6B, 0xFF))
 
 
 def risk_register_appendix(doc) -> None:  # type: ignore[no-untyped-def]

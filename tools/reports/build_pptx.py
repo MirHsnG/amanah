@@ -267,6 +267,7 @@ def build() -> Path:
         "Submitted by: Hasan Anser (422023), Muhammad Abdullah Masood (404593)",
         "Fall 2026",
     ], 26, color=BODY)  # fmt: skip
+    d.text(s, Inches(0.75), Inches(6.75), Inches(12), Inches(0.5), REPO, 22, True, PRIMARY)
 
     # 2 Why it matters
     s = d.slide(35, [])

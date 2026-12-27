@@ -1,6 +1,6 @@
 # Amanah: Q&A preparation sheet
 
-CS-484 Information Security · Hasan Anser (422023), Muhammad Abdullah Masood (404593)
+CS-484 Information Security · Hasan Anser (422023), Muhammad Abdullah Masood (404593) · GitHub: https://github.com/MirHsnG/amanah
 
 Short, honest answers. The reference after each answer is where to point if asked for detail (SDS = design document, D-nn = decision record, tests in `backend/tests` and `frontend/src`).
 

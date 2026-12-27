@@ -1,6 +1,6 @@
 # Amanah: presentation speaking notes
 
-CS-484 Information Security · 10-minute talk (target 9:10, hard limit 10:00)
+CS-484 Information Security · 10-minute talk (target 9:10, hard limit 10:00) · GitHub: https://github.com/MirHsnG/amanah
 
 **Hasan Anser presents slides 1–10 (about 4 min 55 s). Muhammad Abdullah Masood presents slides 11–18 (about 4 min 15 s).**
 

@@ -1,5 +1,7 @@
 # Amanah: presentation run sheet and demo script
 
+GitHub repository: https://github.com/MirHsnG/amanah
+
 CS-484 Information Security · 10-minute limit · Hasan Anser presents slides 1–10, Muhammad Abdullah Masood slides 11–18. Full slide-by-slide notes: Amanah-Speaking-Notes.pdf
 
 The demo is shown as **video** (no live demo). Slide 11 plays the embedded 60–75 second clip "encrypt, share, tamper, detect"; the full demo video (about 4–5 minutes) is linked from the last slide, the README and the brochure. Speaker notes on every slide give the talking points and the target time.
