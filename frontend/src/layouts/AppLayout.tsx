@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ackAlert, listAlerts } from '../api/account'
+import { useVault } from '../vault/useVault'
+import { formatDate } from '../lib/format'
 import {
   Activity,
   Bell,
@@ -93,6 +97,8 @@ function AvatarMenu() {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const toast = useToast()
+  const vault = useVault()
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (!open) return
@@ -104,9 +110,17 @@ function AvatarMenu() {
   }, [open])
 
   const items = [
-    { label: 'Profile', icon: User, action: () => toast('Profile arrives in a later build') },
-    { label: 'Lock now', icon: Lock, action: () => toast('Lock arrives with login (P3)') },
-    { label: 'Log out', icon: LogOut, action: () => toast('Log out arrives with login (P3)') },
+    { label: 'Profile', icon: User, action: () => navigate('/app/settings') },
+    { label: 'Lock now', icon: Lock, action: () => vault.lock() },
+    {
+      label: 'Log out',
+      icon: LogOut,
+      action: () =>
+        void vault.logout().then(() => {
+          toast('Signed out')
+          navigate('/login')
+        }),
+    },
   ]
 
   return (
@@ -118,7 +132,8 @@ function AvatarMenu() {
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1 rounded-full p-0.5 hover:bg-white"
       >
-        <Avatar name="Alice Demo" className="h-8 w-8" />
+        <Avatar name={vault.user?.name ?? '?'} className="h-8 w-8" />
+        <span className="hidden text-sm font-medium text-ink md:inline">{vault.user?.name}</span>
         <ChevronDown className="h-4 w-4 text-muted" />
       </button>
       {open && (
@@ -145,7 +160,65 @@ function AvatarMenu() {
   )
 }
 
-export function AppLayout({ isAdmin = false }: { isAdmin?: boolean }) {
+function AlertsBell() {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const qc = useQueryClient()
+  const { data = [] } = useQuery({ queryKey: ['alerts'], queryFn: listAlerts, refetchInterval: 60_000 })
+  const ack = useMutation({ mutationFn: ackAlert, onSuccess: () => qc.invalidateQueries({ queryKey: ['alerts'] }) })
+  const unread = data.filter((a) => !a.acknowledged)
+
+  useEffect(() => {
+    if (!open) return
+    function onDown(e: MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        aria-label={`Notifications (${unread.length} unread)`}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="relative rounded-full p-2 text-body hover:bg-white"
+      >
+        <Bell className="h-5 w-5" />
+        {unread.length > 0 && (
+          <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-danger px-1 text-[10px] font-semibold text-white">{unread.length}</span>
+        )}
+      </button>
+      {open && (
+        <div className="glass absolute right-0 top-11 z-30 w-80 p-2">
+          {unread.length === 0 ? (
+            <p className="p-3 text-sm text-muted">No new alerts.</p>
+          ) : (
+            <ul className="max-h-80 space-y-1 overflow-y-auto">
+              {unread.map((a) => (
+                <li key={a.id} className="rounded-lg p-2 hover:bg-primary-50">
+                  <p className="text-sm text-ink">{a.message}</p>
+                  <div className="mt-1 flex items-center justify-between text-xs text-muted">
+                    <span>{formatDate(a.created_at)}</span>
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => ack.mutate(a.id)}>
+                      Acknowledge
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function AppLayout() {
+  const { user } = useVault()
+  const isAdmin = user?.role === 'admin'
   const [hoodOn, setHoodOn] = useState(loadHoodPref)
   const toast = useToast()
   const used = 48 * 1024 * 1024
@@ -202,10 +275,7 @@ export function AppLayout({ isAdmin = false }: { isAdmin?: boolean }) {
               <Cpu className="h-4 w-4 text-muted" />
               <Toggle checked={hoodOn} onChange={setHood} label="Under the hood" />
             </div>
-            <button type="button" aria-label="Notifications" className="relative rounded-full p-2 text-body hover:bg-white">
-              <Bell className="h-5 w-5" />
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
-            </button>
+            <AlertsBell />
             <AvatarMenu />
           </div>
         </header>
@@ -219,5 +289,5 @@ export function AppLayout({ isAdmin = false }: { isAdmin?: boolean }) {
 }
 
 export function AdminLayout() {
-  return <AppLayout isAdmin />
+  return <AppLayout />
 }

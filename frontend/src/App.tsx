@@ -25,6 +25,9 @@ import Users from './pages/admin/Users'
 import Audit from './pages/admin/Audit'
 import AttackLab from './pages/admin/AttackLab'
 import NotFound from './pages/NotFound'
+import ChangePassword from './pages/app/ChangePassword'
+import { VaultProvider } from './vault/VaultContext'
+import { RedirectIfUnlocked, RequireVault } from './vault/Guards'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -34,6 +37,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
+        <VaultProvider>
         <BrowserRouter>
           <Routes>
             <Route element={<PublicLayout />}>
@@ -42,13 +46,13 @@ export default function App() {
               <Route path="security" element={<Security />} />
               <Route path="crypto-lab" element={<CryptoLab />} />
               <Route path="privacy" element={<Privacy />} />
-              <Route path="login" element={<Login />} />
-              <Route path="signup" element={<Signup />} />
+              <Route path="login" element={<RedirectIfUnlocked><Login /></RedirectIfUnlocked>} />
+              <Route path="signup" element={<RedirectIfUnlocked><Signup /></RedirectIfUnlocked>} />
               <Route path="recover" element={<Recover />} />
               <Route path="s/:id" element={<SharePage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
-            <Route path="app" element={<AppLayout />}>
+            <Route path="app" element={<RequireVault><AppLayout /></RequireVault>}>
               <Route index element={<MyFiles />} />
               <Route path="shared" element={<SharedWithMe />} />
               <Route path="links" element={<Links />} />
@@ -57,8 +61,9 @@ export default function App() {
               <Route path="security" element={<SecurityCenter />} />
               <Route path="privacy" element={<PrivacyData />} />
               <Route path="settings" element={<Settings />} />
+              <Route path="change-password" element={<ChangePassword />} />
             </Route>
-            <Route path="admin" element={<AdminLayout />}>
+            <Route path="admin" element={<RequireVault admin><AdminLayout /></RequireVault>}>
               <Route index element={<Dashboard />} />
               <Route path="users" element={<Users />} />
               <Route path="audit" element={<Audit />} />
@@ -66,6 +71,7 @@ export default function App() {
             </Route>
           </Routes>
         </BrowserRouter>
+        </VaultProvider>
       </ToastProvider>
     </QueryClientProvider>
   )
