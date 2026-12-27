@@ -15,7 +15,7 @@ from starlette.requests import Request
 from app.config import BACKEND_DIR, Settings, get_settings
 from app.db import make_engine, migrate
 from app.errors import error_body, install_error_handlers
-from app.routers import auth, health
+from app.routers import account, auth, health, users
 from app.security.csrf import CSRFMiddleware
 from app.security.headers import SecurityHeadersMiddleware
 from app.services import cleanup
@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None, *, run_jobs: bool = True) -> Fa
     # Order: the last added runs first, so headers wrap everything (even CSRF 403s).
     app.add_middleware(CSRFMiddleware, https=settings.https)
     app.add_middleware(SecurityHeadersMiddleware, https=settings.https)
-    for module in (health, auth):
+    for module in (health, auth, account, users):
         app.include_router(module.router, prefix="/api")
     _mount_frontend(app, FRONTEND_DIST)
     return app
